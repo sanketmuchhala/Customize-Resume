@@ -39,13 +39,13 @@
 - [x] ruff added; `uv run ruff check` is clean
 
 ## Phase 2: Line length measured from the docx
-- [ ] Measure the bullet paragraph's font, size, indent and usable width from the template
-- [ ] Measure text width with fontTools (Pillow as a cross-check) using the real font file
-- [ ] Calibrate against line counts in the rendered master PDF; record max characters per line
-- [ ] Rules: 1 or 2 lines, never 3; last line at least 40% of the width
-- [ ] Rewrite tightens or rephrases rule breakers, then re-checks; flags if still failing
-- [ ] Review screen shows measured width per bullet
-- [ ] Tests: a 3-line bullet is rejected; a one-word last line is reworked
+- [x] Measure the bullet paragraph's font, size, indent and usable width from the template (paragraph indent, else numbering, else style chain)
+- [x] Measure text width with fontTools using the real font file (bold runs with the bold face); Pillow as a cross-check
+- [x] Calibrate against line counts in the rendered master PDF; record max characters per line (`tailor linefit`)
+- [x] Rules: 1 or 2 lines, never 3; last line at least 40% of the width (`[lines]` in settings.toml)
+- [x] Rewrite tightens or rephrases rule breakers with a measured target, then re-checks; flags if still failing
+- [x] Review screen shows measured lines per bullet
+- [x] Tests: a 3-line bullet is rejected; a one-word last line is reworked (`tests/test_linefit.py`)
 
 ## Phase 3: Layout
 - [ ] Section headings and centered section content left-aligned; name block stays centered
@@ -132,3 +132,24 @@
 - Results on the real resume (SOC sample): 1.94 pages, nothing trimmed; budget 5/4/3; every check passed.
 - Open issues: extra proven skills as page filler wait for the Skills database (Phase 4/5).
 - Tests: 141 passed; ruff clean.
+
+### Phase 2 (done)
+- Done:
+  - `tailor/render/linefit.py`: font file index (fontTools, all font folders), `LineFitter` (word wrap with real advance widths, bold face for bold runs), `issues()` (`too_long`, `widow`, each with a measured target in characters), `badness()`, `calibrate()`.
+  - `tailor linefit` prints the calibration.
+  - Rewrite (`tailor/pipeline/rewrite.py`, prompt `rewrite-v2`):
+    - Master bullets that already break the rule are sent with a `line_target`.
+    - Line problems are errors in the check, so they get a retry with the target, plus one extra retry only for bullets whose facts are fine but whose length is not.
+    - If none fits, the version closest to the rule (the master text included) is kept, with a warning. It is not marked as a fallback.
+  - `TailoredBullet.lines` and `last_line`, a `line_fit` audit check, line warnings on hand edits in the API, and a line meter on each Review card.
+- Calibration on the real resume:
+  - Usable width 527.4 pt (role bullets) and 527.1 pt (project bullets), Calibri 10.
+  - Predicted breaks match LibreOffice for 26 of 26 bullets.
+  - Longest full line: 127 characters (roles), 128 (projects).
+  - fontTools and Pillow agree within 0.11 pt.
+  - 16 of the 26 master bullets break the rule as written (2 at 3 lines, 14 with a last line under 40%). The rewrite step works on these.
+- Decisions:
+  - Width comes from fontTools advance widths without kerning. This matched LibreOffice exactly on every bullet, so no correction factor is used.
+  - A bullet that can't be made to fit stays exportable (agreed in planning), and `line_fit` fails with the list of flagged bullets.
+- Open issues: the free model is slow with the extra retries (a full rewrite took over 10 minutes). Real-resume results are added to the Phase 3 notes.
+- Tests: 150 passed; ruff clean.

@@ -324,6 +324,9 @@ class TailoredBullet(BaseModel):
     score: float = 0.0
     bold_terms: list[str] = []
     issues: list[Issue] = []
+    # Measured with the resume's own font: lines used and the last line's share of the width.
+    lines: int | None = None
+    last_line: float | None = None
 
 
 class FitResult(BaseModel):

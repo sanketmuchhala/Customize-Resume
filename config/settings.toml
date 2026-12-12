@@ -42,3 +42,10 @@ fill_relevance = 0.5
 [export]
 # Written into the PDF and docx title. "{name}" is replaced with your name.
 title = "{name} Resume"
+
+[lines]
+# Bullet line length, measured with your resume's own font files and widths.
+# Every bullet is 1 line or 2 lines, never more.
+max_lines = 2
+# The last line of a 2-line bullet must cover at least this share of the width.
+min_last_line = 0.40

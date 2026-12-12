@@ -87,6 +87,54 @@ def cmd_golden(args) -> int:
     return 0 if result.passed else 1
 
 
+def cmd_linefit(args) -> int:
+    """Measure every master bullet and compare with the lines LibreOffice draws."""
+    from tailor.models import MasterResume
+    from tailor.render.docx_render import render_docx, untailored
+    from tailor.render.linefit import calibrate
+    from tailor.render.pdf import docx_to_pdf_many
+
+    s = load_settings()
+    if not s.master_json.exists():
+        print(f"{s.master_json} not found. Run `tailor import` and save the draft first.")
+        return 1
+    master = MasterResume.model_validate_json(s.master_json.read_text(encoding="utf-8"))
+    fitter = s.line_fitter(master)
+    if fitter is None:
+        print("The resume's font files were not found, so line lengths cannot be measured.")
+        return 1
+    for kind, m in fitter.kinds.items():
+        print(f"{kind}: {m.regular.name} {m.size:g} pt, usable width {m.width:.1f} pt")
+    soffice = s.soffice()
+    if not soffice:
+        print("LibreOffice was not found; showing predictions only.")
+    out = s.master_json.parent.parent / "linefit"
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    if soffice:
+        docx = render_docx(untailored(master), master, out / "untailored.docx")
+        pdf = docx_to_pdf_many([docx], soffice)[0]
+        cal = calibrate(master, fitter, pdf)
+        rows = cal.rows
+        print(f"Predicted line breaks match LibreOffice for {cal.matched} of {len(rows)} bullets.")
+        for kind, n in cal.max_chars_full_line.items():
+            print(f"Longest full line in your {kind.replace('_', ' ')}s: {n} characters")
+        if cal.pillow_max_diff_pt is not None:
+            print(f"fontTools vs Pillow width: at most {cal.pillow_max_diff_pt} pt apart on a full line")
+    print()
+    by_id = {r.source_id: r for r in rows}
+    items = [(b, "role_bullet") for r in master.roles for b in r.bullets]
+    items += [(b, "project_bullet") for p in master.projects if not p.inline for b in p.bullets]
+    for b, kind in items:
+        fit = fitter.measure(b.text, kind, b.bold)
+        problems = fitter.issues(b.text, kind, b.source_id, b.bold)
+        actual = by_id.get(b.source_id)
+        seen = f" (PDF: {actual.actual_lines})" if actual and actual.actual_lines is not None else ""
+        flag = "FIX" if problems else "ok "
+        print(f"[{flag}] {fit.label:<22}{seen:<10} {b.source_id}")
+    return 0
+
+
 def cmd_run(args) -> int:
     """Whole pipeline for one JD, without the UI. Missing skills are left unapproved."""
     from tailor.llm.base import CachedLLM
@@ -186,6 +234,9 @@ def main(argv: list[str] | None = None) -> int:
     p_gold = sub.add_parser("golden", help="render the master untailored and compare it with the original")
     p_gold.add_argument("--out", help="folder for PDFs and side-by-side images (default: data/golden)")
     p_gold.set_defaults(func=cmd_golden)
+
+    p_lf = sub.add_parser("linefit", help="measure bullet line lengths from your docx and check them")
+    p_lf.set_defaults(func=cmd_linefit)
 
     p_run = sub.add_parser("run", help="tailor the master to one JD and export it, without the UI")
     p_run.add_argument("jd", help="path to a .txt file with the job description")

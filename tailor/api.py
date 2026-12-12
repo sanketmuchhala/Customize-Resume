@@ -23,15 +23,16 @@ from tailor import ROOT
 from tailor.config import Settings, load_settings
 from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.llm.base import CachedLLM, LLMError
-from tailor.models import BulletStatus, Decision, MasterResume
+from tailor.models import BulletStatus, Decision, MasterResume, Severity
 from tailor.pipeline import run as pipeline
 from tailor.pipeline.match import Matcher
-from tailor.pipeline.rewrite import apply_bold, recheck_edit
+from tailor.pipeline.rewrite import LINE_CODES, apply_bold, recheck_edit
 from tailor.pipeline.run import JDError
 from tailor.pipeline.select import select
 from tailor.render.docx_render import RenderError
 from tailor.render.fit import export, export_basename
 from tailor.render.fonts import FontError
+from tailor.render.linefit import kind_for
 from tailor.render.pdf import PdfError, page_image
 from tailor.store import Store, StoreError
 from tailor.template.build import TemplateError
@@ -289,7 +290,18 @@ def create_app(settings: Settings | None = None,
         matcher = Matcher.from_requirements(t.requirements, lexicon)
         ranked = select(m, matcher, t.missing_skills_review, settings.budget).ranked_terms
         apply_bold([b], ranked, lexicon, rules)
+        fitter = settings.line_fitter(m)
+        if fitter is not None and b.parent_id != "summary" and not b.parent_id.startswith("edu."):
+            kind = kind_for(b.parent_id)
+            fit = fitter.measure(b.final_text, kind, b.bold_terms)
+            b.lines, b.last_line = fit.lines, fit.last_fill
+            b.issues = [i for i in b.issues if i.code not in LINE_CODES] + [
+                i.model_copy(update={"severity": Severity.warning})
+                for i in fitter.issues(b.final_text, kind, b.source_id, b.bold_terms)]
         t.bullets[idx] = b
+        if fitter is not None:
+            t.audit_report.checks = [c for c in t.audit_report.checks if c.check != "line_fit"]
+            t.audit_report.add("line_fit", *pipeline.line_fit_check(t, fitter))
         store.save_run(t)
         return b
 

@@ -74,6 +74,8 @@ class Settings:
     export_title: str
     config_dir: Path
     budget: Budget = Budget()
+    max_lines: int = 2
+    min_last_line: float = 0.40
 
     @property
     def max_pages(self) -> int:
@@ -95,6 +97,17 @@ class Settings:
 
     def soffice(self) -> str | None:
         return find_soffice(self.soffice_path)
+
+    def line_fitter(self, master):
+        """Line measurer for this master, or None when its fonts cannot be found."""
+        from tailor.render.linefit import FontFileError, LineFitter
+
+        try:
+            f = LineFitter.from_master(master, min_last_line=self.min_last_line)
+        except FontFileError:
+            return None
+        f.max_lines = self.max_lines
+        return f
 
 
 @lru_cache(maxsize=4)
@@ -144,4 +157,6 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         export_title=export.get("title", "{name} Resume"),
         config_dir=config_dir,
         budget=Budget.from_toml(budget),
+        max_lines=int(data.get("lines", {}).get("max_lines", 2)),
+        min_last_line=float(data.get("lines", {}).get("min_last_line", 0.40)),
     )

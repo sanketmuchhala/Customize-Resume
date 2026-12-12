@@ -99,12 +99,14 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
     ranked = _apply_selection(t, master, matcher, settings)
     approved = [i.term for i in approved_items(t)]
 
+    fitter = settings.line_fitter(master)
     outcome = rw.rewrite_bullets(
         t.bullets, llm, matcher, lexicon, rules,
         approved_for_bullets=approved if allow_approved_in_bullets else [],
-        bold_terms=ranked,
+        bold_terms=ranked, fitter=fitter, max_bold=rules.max_bold_per_bullet,
     )
     t.bullets = outcome.bullets
+    measure_lines(t, fitter)
 
     a = t.audit_report
     a.checks = [c for c in a.checks if c.check.startswith("jd_")]
@@ -121,6 +123,34 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
           "Every skill is from the master resume or approved by you.")
     over = [b.source_id for b in t.bullets if len(b.bold_terms) > rules.max_bold_per_bullet]
     a.add("bold_rules", not over, f"At most {rules.max_bold_per_bullet} approved terms bold per bullet.")
+    if fitter is not None:
+        a.add("line_fit", *line_fit_check(t, fitter))
+    else:
+        a.add("line_fit", False, "The resume's font files were not found, so line lengths were not measured.")
     if outcome.errors:
         a.add("llm_errors", False, " | ".join(outcome.errors))
     return outcome
+
+
+def measure_lines(t: TailoredResume, fitter) -> None:
+    """Record lines used and last-line width for every role and project bullet."""
+    if fitter is None:
+        return
+    from tailor.render.linefit import kind_for
+
+    for b in t.bullets:
+        if b.parent_id == "summary" or b.parent_id.startswith("edu."):
+            continue
+        fit = fitter.measure(b.final_text, kind_for(b.parent_id), b.bold_terms)
+        b.lines, b.last_line = fit.lines, fit.last_fill
+
+
+def line_fit_check(t: TailoredResume, fitter) -> tuple[bool, str]:
+    bad = [b for b in t.bullets if b.lines is not None and (
+        b.lines > fitter.max_lines or (b.lines == 2 and (b.last_line or 0) < fitter.min_last_line))]
+    measured = sum(1 for b in t.bullets if b.lines is not None)
+    if not bad:
+        return True, f"All {measured} bullets are 1 line, or 2 lines with a last line of at least " \
+                     f"{round(100 * fitter.min_last_line)}%."
+    return False, (f"{len(bad)} of {measured} bullets still break the line rule and are flagged in Review: "
+                   + ", ".join(b.source_id for b in bad))

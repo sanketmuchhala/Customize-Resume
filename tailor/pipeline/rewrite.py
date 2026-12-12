@@ -14,12 +14,14 @@ from dataclasses import dataclass, field
 from tailor.llm.base import CachedLLM, LLMError
 from tailor.models import BulletStatus, Issue, Severity, TailoredBullet
 from tailor.pipeline.match import Matcher
+from tailor.render.linefit import LineFitter, kind_for
 from tailor.validate.bold import check_bold, choose_bold
 from tailor.validate.facts import check_facts
 from tailor.validate.lexicon import Lexicon
 from tailor.validate.lint import LintRules, first_verb, lint_bullet, lint_variety
 
-PROMPT_VERSION = "rewrite-v1"
+PROMPT_VERSION = "rewrite-v2"
+LINE_CODES = ("too_long", "widow")
 
 SYSTEM_TEMPLATE = """You rephrase resume bullets. You never add information.
 
@@ -36,14 +38,18 @@ Hard rules:
 - Start each bullet with a strong past-tense action verb. Do not start two bullets
   with the same verb. Avoid these verbs, already used elsewhere: {used_verbs}.
 - Vary sentence shape; do not end several bullets with ", resulting in ...".
-- Keep the length within 10 percent of the original.
+- Keep the length within 10 percent of the original, unless the bullet's
+  "line_target" asks you to shorten or lengthen it; then follow line_target.
+- When lengthening, only spell out details already in the bullet (for example
+  name a tool or system it already mentions more fully). Never add new facts.
 - No em dashes or en dashes. Use commas or semicolons.
 - Never use: {banned}.
 
 Return JSON only: {{"bullets": [{{"id": "...", "text": "..."}}]}}"""
 
 RETRY_NOTE = """Some rewrites broke the rules. Fix only these bullets and return them in the
-same JSON format. The problems are listed with each one."""
+same JSON format. The problems are listed with each one. Length problems give a
+measured target in characters: meet it while keeping every fact."""
 
 
 @dataclass
@@ -90,6 +96,8 @@ def rewrite_bullets(
     approved_for_bullets: list[str],
     bold_terms: list[str],
     rewrite_ids: set[str] | None = None,
+    fitter: LineFitter | None = None,
+    max_bold: int = 2,
 ) -> RewriteOutcome:
     """Rewrite the bullets whose ids are in rewrite_ids (default: role and project bullets)."""
     calls_before = llm.calls
@@ -102,11 +110,21 @@ def rewrite_bullets(
         return outcome
     by_id = {b.source_id: b for b in targets}
 
-    payload = {"bullets": [
-        {"id": b.source_id, "text": b.original_text,
-         "focus_terms": [r.term for r in matcher.text_hits(b.original_text)]}
-        for b in targets
-    ]}
+    def line_issues(sid: str, text: str) -> list[Issue]:
+        if fitter is None:
+            return []
+        bold = choose_bold(text, bold_terms, max_bold, lexicon)
+        return fitter.issues(text, kind_for(by_id[sid].parent_id), sid, bold)
+
+    def item(b: TailoredBullet) -> dict:
+        out = {"id": b.source_id, "text": b.original_text,
+               "focus_terms": [r.term for r in matcher.text_hits(b.original_text)]}
+        target = line_issues(b.source_id, b.original_text)
+        if target:  # the master text itself is too long or leaves a short last line
+            out["line_target"] = target[0].message
+        return out
+
+    payload = {"bullets": [item(b) for b in targets]}
     others = [first_verb(b.original_text) for b in work if b.source_id not in by_id]
     system = _system(rules, sorted({v for v in others if v}))
 
@@ -129,6 +147,7 @@ def rewrite_bullets(
                 continue
             errs = [i for i in validate_rewrite(b.original_text, text, approved_for_bullets,
                                                 lexicon, rules, sid) if i.severity == Severity.error]
+            errs += line_issues(sid, text)
             if errs:
                 problems[sid] = errs
         # Verb variety across the whole resume, using the text each bullet would have.
@@ -142,30 +161,65 @@ def rewrite_bullets(
         return problems
 
     problems = check_all(candidates)
+    # Every version that passed the fact and writing checks, so the closest one to
+    # the line rules can be kept if none meets them.
+    valid: dict[str, list[str]] = {sid: [] for sid in by_id}
 
-    if problems and candidates:
-        outcome.retried = sorted(problems)
+    def remember(cands: dict[str, str], probs: dict[str, list[Issue]]) -> None:
+        for sid, text in cands.items():
+            if sid in valid and all(i.code in LINE_CODES for i in probs.get(sid, [])):
+                valid[sid].append(text)
+
+    remember(candidates, problems)
+
+    def retry(ids: list[str], cands: dict[str, str]) -> dict[str, str]:
         retry_payload = {"bullets": [
             {"id": sid, "text": by_id[sid].original_text,
              "focus_terms": [r.term for r in matcher.text_hits(by_id[sid].original_text)],
              "problems_with_your_last_version": [i.message for i in problems[sid]],
-             "your_last_version": candidates.get(sid)}
-            for sid in outcome.retried
+             "your_last_version": cands.get(sid)}
+            for sid in ids
         ]}
         try:
             fixed = _ask(llm, system + "\n\n" + RETRY_NOTE, retry_payload)
         except LLMError as e:
             outcome.errors.append(str(e))
             fixed = {}
-        merged = {**candidates, **{k: v for k, v in fixed.items() if k in problems}}
-        problems = check_all(merged)
-        candidates = merged
+        return {**cands, **{k: v for k, v in fixed.items() if k in ids}}
+
+    if problems and candidates:
+        outcome.retried = sorted(problems)
+        candidates = retry(outcome.retried, candidates)
+        problems = check_all(candidates)
+        remember(candidates, problems)
+        # One more pass only for bullets whose facts are fine but whose length is not.
+        length_only = sorted(sid for sid, p in problems.items()
+                             if sid in candidates and all(i.code in LINE_CODES for i in p))
+        if length_only:
+            candidates = retry(length_only, candidates)
+            problems = check_all(candidates)
+            remember(candidates, problems)
 
     for sid, b in by_id.items():
+        if sid in problems and fitter is not None and valid[sid] \
+                and all(i.code in LINE_CODES for i in problems[sid]):
+            # Facts and writing are fine; only the length rule fails. Keep the version
+            # closest to the rule (the master text counts too) and flag it.
+            kind = kind_for(b.parent_id)
+            options = valid[sid] + [b.original_text]
+            best = min(options, key=lambda x: (fitter.badness(x, kind), x != b.original_text))
+            b.final_text = best
+            b.status = BulletStatus.original if best == b.original_text else BulletStatus.rewritten
+            b.issues = [i.model_copy(update={"severity": Severity.warning})
+                        for i in line_issues(sid, best)]
+            continue
         if sid in problems or sid not in candidates:
             b.final_text = b.original_text
             b.status = BulletStatus.fallback
-            b.issues = [i.model_copy(update={"severity": Severity.warning}) for i in problems.get(sid, [])]
+            b.issues = [i.model_copy(update={"severity": Severity.warning}) for i in problems.get(sid, [])
+                        if i.code not in LINE_CODES]
+            b.issues += [i.model_copy(update={"severity": Severity.warning})
+                         for i in line_issues(sid, b.original_text)]
             outcome.fell_back.append(sid)
         elif candidates[sid] == b.original_text:
             b.status = BulletStatus.original
