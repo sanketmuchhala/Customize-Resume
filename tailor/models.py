@@ -12,7 +12,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 # ---------- Layout (read from the master docx, then locked) ----------
 
 
@@ -358,4 +357,9 @@ class TailoredResume(BaseModel):
     layout: LayoutTokens
     audit_report: AuditReport = AuditReport()
     page_count: int | None = None
-    dropped_ids: list[str] = []  # removed by the fit loop
+    page_fill: float | None = None  # length in pages from the PDF, e.g. 1.93
+    dropped_ids: list[str] = []  # removed by the fit loop; worked out again on every export
+    # Role bullets above the role's minimum, shown only when the page has room.
+    optional_ids: list[str] = []
+    # Removed by you (editor); always stays out.
+    excluded_ids: list[str] = []

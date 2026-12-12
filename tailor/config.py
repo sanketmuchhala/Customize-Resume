@@ -17,6 +17,48 @@ from tailor.validate.lint import LintRules
 
 
 @dataclass(frozen=True)
+class RoleBudget:
+    min: int
+    max: int
+
+
+@dataclass(frozen=True)
+class Budget:
+    """Page length and bullets-per-role rules from [budget] in settings.toml."""
+
+    max_pages: int = 2
+    min_pages: float = 1.5
+    roles: tuple[RoleBudget, ...] = ()
+    default_role: RoleBudget = RoleBudget(2, 4)
+    fill_relevance: float = 0.5
+
+    def for_role(self, index: int, available: int) -> RoleBudget:
+        """Budget for the index-th role (newest first), clamped to the bullets it has."""
+        b = self.roles[index] if index < len(self.roles) else self.default_role
+        hi = min(b.max, available)
+        return RoleBudget(min(b.min, hi), hi)
+
+    @classmethod
+    def from_toml(cls, data: dict) -> "Budget":
+        def rb(d: dict) -> RoleBudget:
+            lo, hi = int(d["min"]), int(d["max"])
+            if lo < 0 or hi < lo:
+                raise ValueError(f"Bad role budget {d}: need 0 <= min <= max.")
+            return RoleBudget(lo, hi)
+
+        b = cls(
+            max_pages=int(data.get("max_pages", 2)),
+            min_pages=float(data.get("min_pages", 1.5)),
+            roles=tuple(rb(r) for r in data.get("roles", [])),
+            default_role=rb(data.get("default_role", {"min": 2, "max": 4})),
+            fill_relevance=float(data.get("fill_relevance", 0.5)),
+        )
+        if not 0 < b.min_pages <= b.max_pages:
+            raise ValueError("budget.min_pages must be above 0 and at most max_pages.")
+        return b
+
+
+@dataclass(frozen=True)
 class Settings:
     master_docx: Path
     master_json: Path
@@ -28,11 +70,14 @@ class Settings:
     temperature: float
     seed: int | None
     timeout_seconds: float
-    max_pages: int
     soffice_path: str
-    min_bullets_per_role: int
     export_title: str
     config_dir: Path
+    budget: Budget = Budget()
+
+    @property
+    def max_pages(self) -> int:
+        return self.budget.max_pages
 
     @property
     def api_key(self) -> str | None:
@@ -81,6 +126,9 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
     config_dir = config_dir or root / "config"
     data = tomllib.loads((config_dir / "settings.toml").read_text(encoding="utf-8"))
     paths, llm, render, export = data["paths"], data["llm"], data["render"], data["export"]
+    budget = dict(data.get("budget", {}))
+    if "max_pages" in render:  # older settings files kept it under [render]
+        budget.setdefault("max_pages", render["max_pages"])
     return Settings(
         master_docx=root / paths["master_docx"],
         master_json=root / paths["master_json"],
@@ -92,9 +140,8 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         temperature=float(llm.get("temperature", 0)),
         seed=llm.get("seed"),
         timeout_seconds=float(llm.get("timeout_seconds", 90)),
-        max_pages=int(render.get("max_pages", 2)),
         soffice_path=render.get("soffice_path", ""),
-        min_bullets_per_role=int(render.get("min_bullets_per_role", 2)),
         export_title=export.get("title", "{name} Resume"),
         config_dir=config_dir,
+        budget=Budget.from_toml(budget),
     )

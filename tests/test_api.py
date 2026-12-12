@@ -170,7 +170,9 @@ def test_export_and_downloads(env):
     assert r["pages"] == 1
     assert set(r["files"]) == {"Alex_Rivera_Resume_Acme_Pay.docx", "Alex_Rivera_Resume_Acme_Pay.pdf"}
     failed = [c for c in r["run"]["audit_report"]["checks"] if not c["passed"]]
-    assert not failed, failed
+    # The synthetic resume is one page long and there is nothing more to add.
+    assert [c["check"] for c in failed] == ["page_fill"], failed
+    assert "already on the page" in failed[0]["detail"]
     pdf = client.get(f"/api/runs/{rid}/files/pdf?inline=true")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     assert pdf.headers["content-disposition"].startswith("inline")

@@ -29,13 +29,14 @@
 - [x] Default model id in `config/settings.toml` set to the one in use locally
 
 ## Phase 1: Page length and bullet budget
-- [ ] `[budget]` config: max_pages 2, min_pages 1.5, min_page2_fill 0.5, per-role min/max
-- [ ] Page fill measured from the rendered PDF (`tailor/render/measure.py`)
-- [ ] Selection applies role budgets (Network Analyst 5, Python Developer 4, IT Support 3, or 4 for fill)
-- [ ] Fit loop trims: project/lab bullets, then whole projects, then IT Support's 4th
-- [ ] Fit loop fills: unused project/lab bullets, then IT Support's 4th if relevant, then extra proven skills
-- [ ] Audit records page fill and bullets per role
-- [ ] Tests: over-long trimmed to 2 pages; short filled to at least 1.5; role counts always hold
+- [x] `[budget]` config: max_pages 2, min_pages 1.5, per-role min/max (by role position), fill_relevance
+- [x] Page fill measured from the rendered PDF (`tailor/render/measure.py`, pdfium character boxes)
+- [x] Selection applies role budgets (Network Analyst 5, Python Developer 4, IT Support 3, or 4 for fill)
+- [x] Fit loop trims: project/lab bullets, then whole projects, then IT Support's 4th
+- [x] Fit loop fills: keeps the fullest version that fits (all relevant project/lab bullets, IT Support's 4th if relevant). Extra proven skills join this list in Phase 5, once the database exists.
+- [x] Audit records page fill (`page_fill`) and bullets per role (`bullet_budget`)
+- [x] Tests: over-long trimmed to 2 pages; short filled to at least 1.5; role counts always hold (`tests/test_budget.py`)
+- [x] ruff added; `uv run ruff check` is clean
 
 ## Phase 2: Line length measured from the docx
 - [ ] Measure the bullet paragraph's font, size, indent and usable width from the template
@@ -116,3 +117,18 @@
 - Decisions: see "Agreed decisions" above.
 - Open issues: none.
 - Tests: 136 passed (full suite, LibreOffice tests included).
+
+### Phase 1 (done)
+- Done:
+  - `Budget` in `tailor/config.py`, read from `[budget]` in `config/settings.toml`. The old `render.max_pages` is still read as a fallback.
+  - `tailor/render/measure.py` reads pages and last-page fill from the PDF.
+  - `select()` takes the budget: role bullets are ranked by relevance plus a small impact tiebreak (`impact()` in `tailor/pipeline/match.py`: stated number or outcome), then cut to the role's max. Bullets between min and max go to `optional_ids`, and only if they mention a JD term and score at least `fill_relevance` x the role's best.
+  - Fit loop (`tailor/render/fit.py`): one removal order (projects and labs, then optional role bullets, then education details); it keeps the fullest version that fits.
+  - New model fields: `page_fill`, `optional_ids`, `excluded_ids` (for Phase 8 manual removals). `dropped_ids` is recomputed on every export.
+- Decisions:
+  - Role budgets are keyed by role position (newest first), not by employer name, so no employer names sit in the public config.
+  - "Fill" and "trim" use one removal order: projects first, then IT Support's 4th. The 4th is only a candidate when relevant.
+  - When even the fullest version is under 1.5 pages, `page_fill` fails with a plain reason ("every relevant item is already on the page"). Nothing is invented to fill it.
+- Results on the real resume (SOC sample): 1.94 pages, nothing trimmed; budget 5/4/3; every check passed.
+- Open issues: extra proven skills as page filler wait for the Skills database (Phase 4/5).
+- Tests: 141 passed; ruff clean.

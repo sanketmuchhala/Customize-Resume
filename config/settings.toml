@@ -16,11 +16,28 @@ seed = 7
 timeout_seconds = 90
 
 [render]
-max_pages = 2
 # Leave empty to autodetect LibreOffice.
 soffice_path = ""
-# Floors for the fit loop: never drop below these.
-min_bullets_per_role = 2
+
+[budget]
+# Page length, measured from the rendered PDF. Space is filled with the most
+# relevant content you have, never by changing fonts, margins or spacing.
+max_pages = 2
+# 1.5 means page 2 must be at least half full.
+min_pages = 1.5
+
+# Bullets per role by position, newest role first (as in the master).
+# min: never fewer, even when trimming. max: never more.
+# Bullets between min and max are used only to fill space, and only when the
+# bullet scores at least fill_relevance times the role's best bullet.
+roles = [
+    { min = 5, max = 5 },  # most recent role: exactly 5, the strongest
+    { min = 4, max = 4 },  # second role: up to 4
+    { min = 3, max = 4 },  # third role: 3, a 4th only to fill space
+]
+# Roles past the list above.
+default_role = { min = 2, max = 4 }
+fill_relevance = 0.5
 
 [export]
 # Written into the PDF and docx title. "{name}" is replaced with your name.

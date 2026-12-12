@@ -11,6 +11,17 @@ from tailor.validate.lexicon import Lexicon, find_spans
 # How much each kind of requirement counts toward the fit score.
 KIND_WEIGHTS = {"skills": 1.0, "tools": 1.0, "frameworks": 1.0, "certifications": 1.0, "keywords": 0.5}
 RECENCY_BOOST = 0.3  # added to the newest role's bullets, shrinking for older roles
+# Impact breaks ties between equally relevant bullets: a stated number or outcome wins.
+IMPACT_WEIGHT = 0.15
+_NUMBER_RE = re.compile(r"\d")
+_OUTCOME_RE = re.compile(
+    r"\b(reduc\w*|cut|improv\w*|increas\w*|sav\w*|lower\w*|decreas\w*|eliminat\w*|"
+    r"prevent\w*|accelerat\w*|faster|resolv\w*|closed|remediat\w*)\b", re.IGNORECASE)
+
+
+def impact(text: str) -> float:
+    """0 to 1: does the bullet state a number or an outcome? Read from the text only."""
+    return 0.6 * bool(_NUMBER_RE.search(text)) + 0.4 * bool(_OUTCOME_RE.search(text))
 
 
 def _loose(text: str) -> str:

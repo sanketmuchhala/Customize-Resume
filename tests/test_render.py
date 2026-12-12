@@ -1,6 +1,7 @@
 """Rendering, clean export, and fitting to two pages."""
 
 import json
+
 import pytest
 from docx import Document
 from docx.oxml import OxmlElement
@@ -9,7 +10,6 @@ from lxml import etree
 
 from tailor import ROOT
 from tailor.config import load_settings
-from tailor.docx_util import xpath
 from tailor.importer.docx_import import import_docx
 from tailor.llm.base import CachedLLM
 from tailor.llm.fake import FakeProvider
@@ -59,8 +59,9 @@ def test_render_writes_every_section_in_master_order(tmp_path, setup):
     master, _, t = setup
     out = render_docx(t, master, tmp_path / "out.docx")
     texts = [p.text for p in paragraphs(out)]
-    headings = [x for x in texts if x in ("Education", "Skills", "Professional Experience", "Certifications", "Projects")]
-    assert headings == ["Education", "Skills", "Professional Experience", "Certifications", "Projects"]
+    expected = ["Education", "Skills", "Professional Experience", "Certifications", "Projects"]
+    headings = [x for x in texts if x in expected]
+    assert headings == expected
     assert "Security Analyst\tJune 2023 - Present" in texts
     assert "Northwind Labs\tColumbus, Ohio" in texts
     assert any(x.startswith("Security:") for x in texts)
@@ -164,7 +165,9 @@ def test_export_makes_matching_pdf_with_clean_metadata(tmp_path, setup):
     meta = read_pdf_metadata(res.pdf)
     assert meta.get("/Title") == "Alex Rivera Resume"
     assert not meta.get("/Author") and not meta.get("/Producer") and "XMP" not in meta
-    assert t.audit_report.passed, [(c.check, c.detail) for c in t.audit_report.checks if not c.passed]
+    failed = [(c.check, c.detail) for c in t.audit_report.checks if not c.passed]
+    # One page of content: nothing more to add, so only the page-fill minimum fails.
+    assert [f[0] for f in failed] == ["page_fill"], failed
 
 
 @pytest.mark.libreoffice
@@ -192,10 +195,10 @@ def test_long_resume_is_trimmed_to_two_pages_without_touching_layout(tmp_path, l
     assert t.layout == layout_before == master.layout
     checks = {c.check: c for c in t.audit_report.checks}
     assert checks["layout_locked"].passed and checks["page_count"].passed
-    # Floors: every role keeps at least min_bullets_per_role bullets.
-    for role in master.roles:
+    # Floors: every role keeps at least its budgeted minimum.
+    for i, role in enumerate(master.roles):
         kept = [b for b in t.bullets if b.parent_id == role.source_id and b.source_id not in t.dropped_ids]
-        assert len(kept) >= min(settings.min_bullets_per_role, len(role.bullets))
+        assert len(kept) >= settings.budget.for_role(i, len(role.bullets)).min
     # What was dropped scored no higher than anything kept in the same role.
     for role in master.roles:
         items = [b for b in t.bullets if b.parent_id == role.source_id]

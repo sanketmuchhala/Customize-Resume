@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from tailor.config import Budget
 from tailor.models import (
     BulletStatus,
     Decision,
@@ -18,7 +19,14 @@ from tailor.models import (
     MissingSkill,
     TailoredBullet,
 )
-from tailor.pipeline.match import Matcher, score_bullets, score_projects, score_skills
+from tailor.pipeline.match import (
+    IMPACT_WEIGHT,
+    Matcher,
+    impact,
+    score_bullets,
+    score_projects,
+    score_skills,
+)
 
 _COMPLIANCE_HINTS = ("compliance", "grc", "governance", "risk", "framework", "standard")
 
@@ -39,6 +47,8 @@ class Selection:
     project_scores: dict[str, float] = field(default_factory=dict)
     skill_scores: dict[str, float] = field(default_factory=dict)
     ranked_terms: list[str] = field(default_factory=list)  # for bolding, most relevant first
+    # Role bullets above the role's minimum: shown only when the page has room.
+    optional_ids: list[str] = field(default_factory=list)
 
 
 def place_approved(item: MissingSkill, master: MasterResume) -> str:
@@ -60,16 +70,28 @@ def place_approved(item: MissingSkill, master: MasterResume) -> str:
     return best
 
 
-def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill]) -> Selection:
+def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill],
+           budget: Budget | None = None) -> Selection:
     sel = Selection()
     bullet_scores = score_bullets(master, matcher)
     sel.project_scores = score_projects(master, bullet_scores, matcher)
     sel.skill_scores = score_skills(master, matcher)
 
-    # Roles: date order, bullets by score (ties keep master order).
-    for role in master.roles:
+    # Roles: date order. Bullets are ranked by relevance, then impact (ties keep
+    # master order), and cut to the role's budget. Bullets between the role's min
+    # and max are optional: kept only if relevant enough, and used only to fill space.
+    for i, role in enumerate(master.roles):
         sel.role_ids.append(role.source_id)
-        ranked = sorted(role.bullets, key=lambda b: -bullet_scores[b.source_id])
+        ranked = sorted(role.bullets, key=lambda b: -(bullet_scores[b.source_id]
+                                                      + IMPACT_WEIGHT * impact(b.text)))
+        if budget is not None:
+            rb = budget.for_role(i, len(ranked))
+            best = bullet_scores[ranked[0].source_id] if ranked else 0.0
+            extra = [b for b in ranked[rb.min:rb.max]
+                     if matcher.text_score(b.text) > 0
+                     and bullet_scores[b.source_id] >= budget.fill_relevance * best]
+            ranked = ranked[:rb.min] + extra
+            sel.optional_ids += [b.source_id for b in extra]
         for b in ranked:
             sel.bullets.append(TailoredBullet(
                 source_id=b.source_id, parent_id=role.source_id, original_text=b.text,

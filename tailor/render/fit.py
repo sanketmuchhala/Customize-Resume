@@ -1,12 +1,17 @@
-"""Steps 7 to 8: render, convert, count pages, trim to fit, clean, and audit.
+"""Steps 7 to 8: render, convert, measure, fit to the page budget, clean, and audit.
 
-If the PDF is over the page limit, the lowest-relevance content is dropped and
-the document is rendered again. Layout tokens are never touched.
+Content is arranged as one removal order, from the fullest version down:
 
-Drop order, lowest score first, within these floors:
-- every role keeps at least min_bullets_per_role bullets
-- the newest role is never shortened below its floor and no role is removed
-- a project loses bullets down to one, and then the whole project can go
+1. project and lab bullets, lowest relevance first (a project keeps one bullet
+   until it is the cheapest thing left, then goes as a whole)
+2. optional role bullets (above the role's minimum, such as a third role's 4th)
+3. education detail lines
+
+Role bullets at or under the role's minimum are never removed. The fit loop
+renders and measures real PDFs and keeps the fullest version that fits in
+budget.max_pages. If even the fullest version is shorter than budget.min_pages,
+that is reported: space is never filled by changing fonts, margins or spacing,
+or with anything that is not in your master resume.
 """
 
 from __future__ import annotations
@@ -19,7 +24,8 @@ from tailor.models import MasterResume, TailoredResume
 from tailor.render.clean import audit_content, audit_docx, clean_docx
 from tailor.render.docx_render import RenderError, render_docx
 from tailor.render.fonts import check_fonts, docx_fonts
-from tailor.render.pdf import PdfError, clean_pdf_metadata, docx_to_pdf_many, page_count
+from tailor.render.measure import PageFill, page_fill
+from tailor.render.pdf import PdfError, clean_pdf_metadata, docx_to_pdf_many
 from tailor.template.build import TemplateError, ensure_template
 
 
@@ -39,37 +45,41 @@ class ExportResult:
     pages: int | None
     dropped: list[str] = field(default_factory=list)
     renders: int = 0
+    fill: float | None = None  # length in pages, e.g. 1.93
 
 
 def _drop_candidates(t: TailoredResume, master: MasterResume, settings: Settings) -> list[tuple[float, list[str]]]:
-    """Things that may be dropped next, as (score, ids). Lowest score goes first."""
+    """Things that may be removed next, as (rank, ids). Lowest rank goes first.
+
+    Ranks put every project and lab removal before any optional role bullet, and
+    those before education details, matching the order in the module docstring.
+    """
     dropped = set(t.dropped_ids)
     live = [b for b in t.bullets if b.source_id not in dropped]
     by_parent: dict[str, list] = {}
     for b in live:
         by_parent.setdefault(b.parent_id, []).append(b)
 
+    PROJECTS, OPTIONAL, EDUCATION = 0.0, 1000.0, 2000.0
     out: list[tuple[float, list[str]]] = []
-    floor = settings.min_bullets_per_role
-    for role in master.roles:
-        items = by_parent.get(role.source_id, [])
-        if len(items) > floor:
-            worst = min(items, key=lambda b: b.score)
-            out.append((worst.score, [worst.source_id]))
     for pid in t.project_ids:
         if pid in dropped:
             continue
         items = by_parent.get(pid, [])
         if len(items) > 1:
             worst = min(items, key=lambda b: b.score)
-            out.append((worst.score, [worst.source_id]))
+            out.append((PROJECTS + worst.score, [worst.source_id]))
         else:
             score = max((b.score for b in items), default=0.0)
             # Removing a whole project costs more than one bullet, so it ranks a bit higher.
-            out.append((score + 0.25, [pid] + [b.source_id for b in items]))
+            out.append((PROJECTS + score + 0.25, [pid] + [b.source_id for b in items]))
+    optional = set(t.optional_ids)
+    for b in live:
+        if b.source_id in optional:
+            out.append((OPTIONAL + b.score, [b.source_id]))
     for eid in t.education_ids:
         for b in by_parent.get(eid, []):
-            out.append((b.score, [b.source_id]))
+            out.append((EDUCATION + b.score, [b.source_id]))
     out.sort(key=lambda x: x[0])
     return out
 
@@ -100,8 +110,10 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     soffice = settings.soffice() if make_pdf else None
     report = t.audit_report
     report.checks = [c for c in report.checks if not c.check.startswith(
-        ("docx_", "pdf_", "page_", "layout_", "header_", "fonts_", "no_empty", "no_em", "headings_"))]
-    base = list(t.dropped_ids)  # anything dropped by hand stays dropped
+        ("docx_", "pdf_", "page_", "layout_", "header_", "fonts_", "no_empty", "no_em", "headings_",
+         "bullet_budget"))]
+    t.dropped_ids = list(t.excluded_ids)  # anything removed by hand stays out
+    base = list(t.dropped_ids)
     res = ExportResult(docx=docx_path, pdf=None, pages=None)
     sequence = drop_sequence(t, master, settings)
     src = master.layout.source_docx or str(settings.master_docx)
@@ -110,7 +122,8 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     except TemplateError as e:
         raise RenderError(str(e)) from e
     fonts_checked = False
-    probes: dict[int, tuple[int | None, Path, Path | None]] = {}
+    probes: dict[int, tuple[PageFill | None, Path, Path | None]] = {}
+    margins = (master.layout.margin_top, master.layout.margin_bottom)
 
     def probe(ks: list[int]) -> None:
         """Render each k (first k drops applied) and convert them in one LibreOffice start."""
@@ -137,11 +150,11 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
             check_fonts(paths[0], pdfs[0])  # raises FontError naming the font to install
             fonts_checked = True
         for k, p, f in zip(todo, paths, pdfs):
-            probes[k] = (page_count(f), p, f)
+            probes[k] = (page_fill(f, *margins), p, f)
 
     def fits(k: int) -> bool:
-        pages = probes[k][0]
-        return pages is None or pages <= settings.max_pages
+        fill = probes[k][0]
+        return fill is None or fill.pages <= settings.max_pages
 
     # Find the fewest drops that fit. Usually 0 does. Otherwise try 1, 2, 4, ... in one
     # batch, then narrow the gap with a few evenly spaced points per batch.
@@ -162,7 +175,8 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
 
     t.dropped_ids = base + [i for group in sequence[:best] for i in group]
     res.dropped = list(t.dropped_ids)
-    pages, path, pdf = probes[best]
+    fill, path, pdf = probes[best]
+    pages = fill.pages if fill else None
     path.replace(docx_path)
     final_pdf = docx_path.with_suffix(".pdf")
     if pdf is not None:
@@ -189,8 +203,39 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
                    f"{res.pages} page(s); {len(t.dropped_ids)} item(s) dropped to fit"
                    if res.pages <= settings.max_pages else
                    f"{res.pages} pages even after trimming everything allowed")
+        res.fill = fill.units
+        b = settings.budget
+        if fill.units >= b.min_pages:
+            detail = f"{fill.units:.2f} pages (minimum {b.min_pages:g}, target {b.max_pages})"
+        elif best == 0:
+            detail = (f"{fill.units:.2f} pages, under the {b.min_pages:g} minimum: every relevant item "
+                      "in your master is already on the page. Add more to your master to fill it.")
+        else:
+            detail = f"{fill.units:.2f} pages, under the {b.min_pages:g} minimum after trimming to fit"
+        report.add("page_fill", fill.units >= b.min_pages, detail)
     elif not soffice:
         report.add("pdf_created", False, "No PDF was made: LibreOffice was not found."
                    if make_pdf else "No PDF was requested.")
     t.page_count = res.pages
+    t.page_fill = res.fill
+    report.add("bullet_budget", *_budget_check(t, master, settings))
     return res
+
+
+def role_counts(t: TailoredResume, master: MasterResume) -> dict[str, int]:
+    """Bullets on the page per role, after the fit loop."""
+    gone = set(t.dropped_ids)
+    return {r.source_id: sum(1 for b in t.bullets if b.parent_id == r.source_id and b.source_id not in gone)
+            for r in master.roles}
+
+
+def _budget_check(t: TailoredResume, master: MasterResume, settings: Settings) -> tuple[bool, str]:
+    counts = role_counts(t, master)
+    parts, ok = [], True
+    for i, r in enumerate(master.roles):
+        rb = settings.budget.for_role(i, len(r.bullets))
+        n = counts[r.source_id]
+        ok &= rb.min <= n <= rb.max
+        rng = f"{rb.min}" if rb.min == rb.max else f"{rb.min}-{rb.max}"
+        parts.append(f"{r.title}: {n} (allowed {rng})")
+    return ok, "; ".join(parts)
