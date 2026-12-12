@@ -48,9 +48,9 @@
 - [x] Tests: a 3-line bullet is rejected; a one-word last line is reworked (`tests/test_linefit.py`)
 
 ## Phase 3: Layout
-- [ ] Section headings and centered section content left-aligned; name block stays centered
-- [ ] Single column kept
-- [ ] Golden test passes with only the alignment change; before/after page images
+- [x] Section headings and centered section content left-aligned; name block stays centered
+- [x] Single column kept
+- [x] Golden test passes with only the alignment change; before/after page images (`docs/layout-before-after/`, synthetic resume)
 
 ## Phase 4: Skills database and page
 - [ ] SQLAlchemy models: Skill (name, canonical, aliases, category, proficiency, used_in, evidence, first/last used, notes), JD demand
@@ -153,3 +153,20 @@
   - A bullet that can't be made to fit stays exportable (agreed in planning), and `line_fit` fails with the list of flagged bullets.
 - Open issues: the free model is slow with the extra retries (a full rewrite took over 10 minutes). Real-resume results are added to the Phase 3 notes.
 - Tests: 150 passed; ruff clean.
+
+### Phase 3 (done)
+- Done:
+  - `normalize_docx(..., left_align=True)` in `tailor/template/normalize.py`: section headings, and centered paragraphs inside sections, get a paragraph-level `w:jc="left"`. Styles, runs and spacing are untouched. Lines before the first heading and the page header are left alone.
+  - Template `BUILDER_VERSION` is now 6, so cached templates rebuild.
+  - `run_before_after()` and `tailor golden --before-after` render the reference with and without the change. They pass only if pages and text match and every differing pixel row lies on a moved line.
+- Results on the real resume:
+  - before/after: 5 headings moved (Education, Skills, Professional Experience, Certifications, Projects). Pages 2 and 2, text identical, every difference on a moved line. Images are in `data/golden/before-after/` (not committed).
+  - golden: PASS (page 1 0.036%, page 2 0.000%).
+- Decisions: the committed images come from the synthetic resume only, for privacy.
+- Open issues:
+  - A Phase 2 real-resume run (`tailor run samples/soc_analyst_jd.txt`) was still waiting on the slow free model at commit time. Check `data/runs/harborline-health/` for its result, or rerun it.
+  - Consider lowering the OpenAI client's built-in retries, or `timeout_seconds`. A single call can take about 9 minutes today.
+- Tests: 155 passed; ruff clean.
+
+## Next step
+Start Phase 4 (Skills database). Nothing for it is written yet.

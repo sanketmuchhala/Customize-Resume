@@ -78,6 +78,16 @@ def cmd_golden(args) -> int:
         return 1
     master = MasterResume.model_validate_json(s.master_json.read_text(encoding="utf-8"))
     out = Path(args.out) if args.out else s.master_json.parent.parent / "golden"
+    if args.before_after:
+        from tailor.render.golden import align_report, run_before_after
+
+        try:
+            res = run_before_after(s.master_docx, out / "before-after", soffice)
+        except GoldenError as e:
+            print(e)
+            return 1
+        print(align_report(res))
+        return 0 if res.passed else 1
     try:
         result = run_golden(master, s.master_docx, out, soffice)
     except GoldenError as e:
@@ -233,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_gold = sub.add_parser("golden", help="render the master untailored and compare it with the original")
     p_gold.add_argument("--out", help="folder for PDFs and side-by-side images (default: data/golden)")
+    p_gold.add_argument("--before-after", action="store_true",
+                        help="compare the original layout with the left-aligned headings instead")
     p_gold.set_defaults(func=cmd_golden)
 
     p_lf = sub.add_parser("linefit", help="measure bullet line lengths from your docx and check them")

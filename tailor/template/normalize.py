@@ -11,6 +11,11 @@ lay it out the way Word does, plus the fixes the importer applies to the text:
    characters) or moved to the end of the line above (a stray paragraph break).
 3. A bulleted paragraph's mark loses bold and italic. The mark only styles the
    bullet glyph; Word draws it upright anyway, LibreOffice slants it.
+4. Section headings, and any centered paragraph inside a section, are
+   left-aligned (a paragraph-level alignment, so the style, font, size and
+   spacing stay the same). Lines before the first heading (the name and contact
+   block) and the page header keep their alignment. Turned off with
+   left_align=False, which the golden before/after comparison uses.
 
 Nothing else changes: styles, fonts, sizes, spacing, numbering, borders, the
 page header and every other property stay as they are. The template is built
@@ -37,6 +42,42 @@ class NormalizeReport:
     tab_lines: list[int] = field(default_factory=list)  # paragraph indexes given a right tab
     text_fixes: list[str] = field(default_factory=list)
     upright_bullets: list[int] = field(default_factory=list)
+    left_aligned: list[int] = field(default_factory=list)  # paragraph indexes moved from center to left
+
+
+def _effective_jc(p) -> str | None:
+    """Paragraph alignment, from the paragraph or (failing that) its style chain."""
+    ppr = p._p.pPr
+    if ppr is not None and ppr.find(qn("w:jc")) is not None:
+        return ppr.find(qn("w:jc")).get(qn("w:val"))
+    style = p.style
+    while style is not None:
+        sppr = style.element.pPr
+        if sppr is not None and sppr.find(qn("w:jc")) is not None:
+            return sppr.find(qn("w:jc")).get(qn("w:val"))
+        style = style.base_style
+    return None
+
+
+def align_left(p) -> bool:
+    """Left-align a centered paragraph with a paragraph-level w:jc. Returns True if changed."""
+    if _effective_jc(p) != "center":
+        return False
+    ppr = p._p.get_or_add_pPr()
+    jc = ppr.find(qn("w:jc"))
+    if jc is None:
+        jc = OxmlElement("w:jc")
+        ppr.append(jc)
+        # Keep pPr children in schema order: jc sits before textDirection and later items.
+        order = ["w:textDirection", "w:textAlignment", "w:textboxTightWrap", "w:outlineLvl",
+                 "w:divId", "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange"]
+        for tag in order:
+            nxt = ppr.find(qn(tag))
+            if nxt is not None:
+                nxt.addprevious(jc)
+                break
+    jc.set(qn("w:val"), "left")
+    return True
 
 
 def upright_bullet(p_el) -> bool:
@@ -167,7 +208,7 @@ def fix_skill_line(p_el, prev_el, report: NormalizeReport) -> None:
     report.text_fixes.append(f'moved "{stray}" to the end of the line above')
 
 
-def normalize_docx(src: Path, dst: Path) -> NormalizeReport:
+def normalize_docx(src: Path, dst: Path, *, left_align: bool = True) -> NormalizeReport:
     doc = Document(str(src))
     width = text_width_twips(doc)
     report = NormalizeReport()
@@ -177,9 +218,13 @@ def normalize_docx(src: Path, dst: Path) -> NormalizeReport:
         key = _section_of(p)
         if key:
             section, prev_skill = key, None
+            if left_align and align_left(p):
+                report.left_aligned.append(idx)
             continue
         if not p.text.strip():
             continue
+        if left_align and section is not None and align_left(p):
+            report.left_aligned.append(idx)
         if upright_bullet(p._p):
             report.upright_bullets.append(idx)
         if section == "skills":
