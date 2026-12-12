@@ -20,6 +20,10 @@ def test_secrets_and_data_are_ignored():
         "data/cache/abc.json",
         "resume/anything.docx",
         "out/resume.pdf",
+        "data/tailor.db",
+        "tailor.db",
+        "anything/skills.sqlite",
+        "data/quality-review/page-1.png",
     ]:
         assert _ignored(path), f"{path} must be gitignored"
 

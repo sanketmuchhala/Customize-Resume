@@ -10,7 +10,7 @@ cache_dir = "data/cache"
 provider = "openrouter"
 base_url = "https://openrouter.ai/api/v1"
 # Confirmed with `tailor check-llm`. Any OpenRouter model id works here.
-model = "nvidia/nemotron-nano-9b-v2:free"
+model = "nvidia/nemotron-3.5-super-vl:free"
 temperature = 0
 seed = 7
 timeout_seconds = 90
