@@ -6,15 +6,18 @@ through app.state.llm_factory, so tests can swap in a fake.
 
 from __future__ import annotations
 
+import io
 import logging
+from contextlib import asynccontextmanager
 import re
 import shutil
+import zipfile
 from pathlib import Path
 from typing import Callable, Literal
 
 from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 from pydantic import BaseModel, Field
@@ -25,6 +28,7 @@ from tailor.db import Database
 from tailor.db.discover import discover_skills
 from tailor.db.jobs import JobStore
 from tailor.db.skills import SkillInput, SkillStore, master_sources
+from tailor.jobs.worker import JobWorker
 from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.llm.base import CachedLLM, LLMError
 from tailor.models import BulletStatus, Decision, MasterResume
@@ -63,6 +67,18 @@ class NewRun(BaseModel):
     industry: str = Field(default="", max_length=40)
 
 
+class NewJobs(BaseModel):
+    jd: str = Field(default="", max_length=60_000)
+    urls: list[str] = Field(default_factory=list, max_length=50)
+    company: str = Field(default="", max_length=120)
+    role_title: str = Field(default="", max_length=120)
+    industry: str = Field(default="", max_length=40)
+
+
+class PasteJob(BaseModel):
+    jd: str = Field(min_length=40, max_length=60_000)
+
+
 class BulletAction(BaseModel):
     action: Literal["accept", "revert", "edit"]
     text: str | None = Field(default=None, max_length=1000)
@@ -86,10 +102,27 @@ def _diff_masters(old: MasterResume | None, new: MasterResume) -> dict:
     }
 
 
+def _job_json(record) -> dict:
+    return {
+        "run_id": record.run_id, "company": record.company, "role_title": record.role_title,
+        "status": record.status, "url": record.url, "location": record.location,
+        "platform": record.platform, "score": record.score, "flags": record.flags,
+        "progress": record.progress, "error": record.error, "created_at": record.created_at,
+    }
+
+
 def create_app(settings: Settings | None = None,
                llm_factory: Callable[[Settings], CachedLLM] | None = None) -> FastAPI:
     settings = settings or load_settings()
-    app = FastAPI(title="Resume Tailor", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+    @asynccontextmanager
+    async def lifespan(application):
+        if settings.worker_enabled:
+            application.state.job_worker.start()
+        yield
+        application.state.job_worker.stop()
+
+    app = FastAPI(title="Resume Tailor", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.settings = settings
     app.state.llm_factory = llm_factory or _default_llm_factory
     store = Store(settings.master_json, settings.runs_dir)
@@ -97,6 +130,9 @@ def create_app(settings: Settings | None = None,
     app.state.skill_store = skills
     jobs = JobStore(skills.database)
     app.state.job_store = jobs
+    worker = JobWorker(settings, store, skills, jobs, lambda s: llm())
+    app.state.job_worker = worker
+
     if store.has_master():
         skills.sync_master(store.load_master())
 
@@ -266,6 +302,75 @@ def create_app(settings: Settings | None = None,
     def discover():
         return discover_skills(llm(), store.load_master(), skills)
 
+    # ----- batch jobs -----
+    @app.post("/api/jobs")
+    def create_jobs(body: NewJobs):
+        if not body.urls and len(body.jd.strip()) < 40:
+            raise HTTPException(422, "Paste a full job description or provide at least one job URL.")
+        records = []
+        for url in body.urls:
+            records.append(jobs.create(url=url.strip(), company=body.company.strip(),
+                                       role_title=body.role_title.strip(), industry=body.industry.strip()))
+        if body.jd.strip():
+            records.append(jobs.create(jd=body.jd.strip(), company=body.company.strip(),
+                                       role_title=body.role_title.strip(), industry=body.industry.strip()))
+        worker.notify()
+        return [_job_json(record) for record in records]
+
+    @app.get("/api/jobs")
+    def list_jobs(status: str = "", minimum_score: float = 0, sort: str = "score"):
+        return [_job_json(record) for record in jobs.list(status=status, minimum_score=minimum_score, sort=sort)]
+
+    @app.get("/api/jobs/export.zip")
+    def export_jobs_zip():
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for record in jobs.list(status="exported"):
+                _, _, directory = load(record.run_id)
+                for path in sorted(directory.glob("*.docx")) + sorted(directory.glob("*.pdf")):
+                    archive.write(path, path.name)
+        return Response(buffer.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": 'attachment; filename="resume-tailor-jobs.zip"'})
+
+    @app.get("/api/jobs/{run_id}")
+    def get_job(run_id: str):
+        try:
+            return _job_json(jobs.get(run_id))
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+
+    @app.post("/api/jobs/{run_id}/paste")
+    def paste_job(run_id: str, body: PasteJob):
+        jobs.paste(run_id, body.jd.strip())
+        worker.notify()
+        return _job_json(jobs.get(run_id))
+
+    @app.post("/api/jobs/{run_id}/tailor")
+    def requeue_job(run_id: str):
+        jobs.requeue(run_id)
+        worker.notify()
+        return _job_json(jobs.get(run_id))
+
+    @app.post("/api/jobs/{run_id}/reviewed")
+    def reviewed_job(run_id: str):
+        jobs.status(run_id, "reviewed")
+        return _job_json(jobs.get(run_id))
+
+    @app.post("/api/jobs/{run_id}/export")
+    def export_job(run_id: str):
+        record = jobs.get(run_id)
+        tailored, master, directory = load(run_id)
+        base = export_basename(master, tailored)
+        for old in list(directory.glob("*.docx")) + list(directory.glob("*.pdf")):
+            old.unlink()
+        tailored.dropped_ids = []
+        result = export(tailored, master, settings, directory, basename=base)
+        store.save_run(tailored)
+        jobs.complete(tailored, status="exported")
+        return {"run": tailored, "files": sorted(p.name for p in directory.iterdir()
+                if p.suffix in (".docx", ".pdf")), "pages": result.pages,
+                "job": _job_json(jobs.get(run_id))}
+
     # ----- runs -----
     @app.get("/api/runs")
     def list_runs():
@@ -337,6 +442,11 @@ def create_app(settings: Settings | None = None,
         t.dropped_ids = []
         res = export(t, m, settings, d, basename=base)
         store.save_run(t)
+        try:
+            jobs.get(run_id)
+            jobs.complete(t, status="exported")
+        except ValueError:
+            jobs.record(t)
         return {"run": t, "files": sorted(p.name for p in d.iterdir() if p.suffix in (".docx", ".pdf")),
                 "pages": res.pages, "dropped": res.dropped}
 

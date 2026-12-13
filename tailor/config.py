@@ -61,6 +61,7 @@ class Settings:
     database_path: Path | None = None
     job_weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_JOB_WEIGHTS))
     skill_weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SKILL_WEIGHTS))
+    worker_enabled: bool = False
 
     def __post_init__(self) -> None:
         for label, weights in (("job", self.job_weights), ("skill", self.skill_weights)):
@@ -142,4 +143,5 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         database_path=root / paths["database"] if paths.get("database") else None,
         job_weights={**DEFAULT_JOB_WEIGHTS, **data.get("scoring", {}).get("job", {})},
         skill_weights={**DEFAULT_SKILL_WEIGHTS, **data.get("scoring", {}).get("skill", {})},
+        worker_enabled=bool(data.get("queue", {}).get("enabled", False)),
     )

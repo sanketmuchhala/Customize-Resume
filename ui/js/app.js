@@ -7,6 +7,7 @@ import * as review from "./screens/review.js";
 import * as exportScreen from "./screens/export.js";
 import * as history from "./screens/history.js";
 import * as skills from "./screens/skills.js";
+import * as jobs from "./screens/jobs.js";
 
 const view = document.getElementById("view");
 export const state = { status: null };
@@ -15,6 +16,7 @@ const routes = [
   [/^#\/master$/, () => master.render(view), "master"],
   [/^#\/new$/, () => newApp.render(view), "new"],
   [/^#\/skills$/, () => skills.render(view), "skills"],
+  [/^#\/jobs$/, () => jobs.render(view), "jobs"],
   [/^#\/history$/, () => history.render(view), "history"],
   [/^#\/run\/([\w-]+)\/fit$/, m => fit.render(view, m[1]), "history"],
   [/^#\/run\/([\w-]+)\/review$/, m => review.render(view, m[1]), "history"],

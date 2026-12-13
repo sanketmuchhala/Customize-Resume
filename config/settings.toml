@@ -60,6 +60,9 @@ proficiency = 0.25
 evidence = 0.30
 demand = 0.15
 
+[queue]
+enabled = true
+
 [export]
 # Written into the PDF and docx title. "{name}" is replaced with your name.
 title = "{name} Resume"

@@ -33,7 +33,8 @@ def export_basename(master: MasterResume, t: TailoredResume) -> str:
 
     name = re.sub(r"[^A-Za-z0-9]+", "_", master.contact.name).strip("_") or "Resume"
     company = re.sub(r"[^A-Za-z0-9]+", "_", t.company).strip("_")
-    return f"{name}_Resume" + (f"_{company}" if company else "")
+    role = re.sub(r"[^A-Za-z0-9]+", "_", t.role_title).strip("_")
+    return f"{name}_Resume" + (f"_{company}" if company else "") + (f"_{role}" if role else "")
 
 
 @dataclass

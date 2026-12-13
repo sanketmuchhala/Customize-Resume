@@ -20,6 +20,7 @@ fi
 # 2. Python packages (fast when already installed)
 say "Installing or updating dependencies"
 uv sync --quiet
+uv run playwright install chromium
 
 # 3. .env with the API key
 if [ ! -f .env ]; then

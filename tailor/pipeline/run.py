@@ -58,7 +58,7 @@ class JDError(ValueError):
 
 def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *,
             company: str = "", role_title: str = "", industry: str = "",
-            skill_store: SkillStore | None = None) -> TailoredResume:
+            skill_store: SkillStore | None = None, run_id: str | None = None) -> TailoredResume:
     req, hidden_chars = extract.extract_requirements(llm, jd)
     if not req.all_terms():
         raise JDError("No skills, tools, certifications or keywords were found in that text, so there is "
@@ -76,7 +76,7 @@ def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *
         master, matcher, fit_result, chosen_industry, settings.frameworks())
 
     t = TailoredResume(
-        run_id=datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6],
+        run_id=run_id or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6],
         created_at=datetime.now(timezone.utc),
         company=company, role_title=role_title, industry=chosen_industry,
         jd_hash=extract.jd_hash(jd), master_hash=master_hash(master),
