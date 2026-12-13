@@ -75,9 +75,9 @@ Phase record: complete on `feature/v2-phase-02` and merged into `feature/v2`. Pi
 - [x] Preserve fonts, spacing, margins, indentation, section order, and one-column ATS-safe structure.
 - [x] Run golden visual comparisons and save before/after page images.
 - [x] Confirm that visual differences are limited to intended alignment changes.
-- [ ] Run the full test suite and merge `feature/v2-phase-03` into `feature/v2`.
+- [x] Run the full test suite and merge `feature/v2-phase-03` into `feature/v2`.
 
-Phase record: implementation complete on `feature/v2-phase-03`. Normalization changes only non-left body alignment; page headers, right-side tab stops, and all other formatting remain untouched. Template cache version increased to 6. Synthetic before/after images are `docs/images/layout-before-1.png`, `layout-after-1.png`, and `layout-comparison-1.png`; direct inspection confirmed only centered headings moved left. Original-versus-aligned pixel difference was 0.5189%. Golden normalized-reference-versus-render comparison passed with 0.0000% difference. Tests: `143 passed, 1 skipped`. Open issue: real-resume before/after images and summary-alignment verification need Calibri. Merge pending.
+Phase record: complete on `feature/v2-phase-03` and merged into `feature/v2`. Normalization changes only non-left body alignment; page headers, right-side tab stops, and all other formatting remain untouched. Template cache version increased to 6. Synthetic before/after images are `docs/images/layout-before-1.png`, `layout-after-1.png`, and `layout-comparison-1.png`; direct inspection confirmed only centered headings moved left. Original-versus-aligned pixel difference was 0.5189%. Golden normalized-reference-versus-render comparison passed with 0.0000% difference. Tests: `143 passed, 1 skipped`. Open issue: real-resume before/after images and summary-alignment verification need Calibri.
 
 ## Phase 4: Skills database and UI
 
@@ -190,6 +190,7 @@ Phase record: not started.
 | Setup | `feature/v2` created | 137 passed, 1 skipped after portable fixtures | Included in Phase 1 |
 | Phase 1 | `feature/v2-phase-01` merged | 140 passed, 1 skipped | `390c8fe` and phase merge |
 | Phase 2 | `feature/v2-phase-02` merged | 142 passed, 1 skipped | `2a6737d` and phase merge |
+| Phase 3 | `feature/v2-phase-03` merged | 143 passed, 1 skipped | `a613b9b` and phase merge |
 
 ## Open issues
 
