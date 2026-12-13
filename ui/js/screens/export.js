@@ -11,6 +11,7 @@ const CHECK_NAMES = {
   bold_rules: "Bold limited to approved terms",
   llm_errors: "Model calls",
   page_count: "Exactly one rendered page",
+  one_line_bullets: "Every bullet is exactly one rendered line",
   role_bullet_counts: "Role bullet budgets respected",
   layout_locked: "Layout matches your master",
   header_footer_unchanged: "Header and footer unchanged",

@@ -56,17 +56,17 @@ Phase record: complete on `feature/v2-phase-01` and merged into `feature/v2`. `m
 
 ## Phase 2: Exactly one measured line per bullet
 
-- [ ] Read bullet font, size, indentation, and usable width from the actual DOCX.
-- [ ] Resolve actual font files and measure text with Pillow/fontTools metrics.
-- [ ] Extract existing bullet lines from the PDF and record maximum characters per line as a cross-check.
-- [ ] Reject zero-line, multi-line, and overflowing bullets after real rendering.
-- [ ] Give the rewrite step measured width feedback and retry with grounded tightening.
-- [ ] Keep original source text when no valid rewrite can be produced, while marking export invalid until the content is resolved.
-- [ ] Show measured pixel/point width, available width, utilization, and line count in Review.
-- [ ] Test rejection of two-line bullets and successful grounded tightening of an over-wide bullet.
+- [x] Read bullet font, size, indentation, and usable width from the actual DOCX.
+- [x] Resolve actual font files and measure text with Pillow/fontTools metrics.
+- [x] Extract existing bullet lines from the PDF and record maximum characters per line as a cross-check.
+- [x] Reject zero-line, multi-line, and overflowing bullets after real rendering.
+- [x] Give the rewrite step measured width feedback and retry with grounded tightening.
+- [x] Keep original source text when no valid rewrite can be produced, while marking export invalid until the content is resolved.
+- [x] Show measured pixel/point width, available width, utilization, and line count in Review.
+- [x] Test rejection of two-line bullets and successful grounded tightening of an over-wide bullet.
 - [ ] Run the full test suite and merge `feature/v2-phase-02` into `feature/v2`.
 
-Phase record: not started.
+Phase record: implementation complete on `feature/v2-phase-02`. Pillow resolves exact font families through fontconfig or local font directories. DOCX left/right/hanging indentation is captured, including inherited paragraph styles. Width estimates include bold-term deltas and usable paragraph width. PDF layout extraction supplies authoritative visual line counts, with the shortest matching line span chosen to avoid prior-paragraph false matches. Review shows estimated or actual lines, width, capacity, and utilization. Tests: `142 passed, 1 skipped`. Open issue: actual Sanket font-metric and PDF verification still needs Calibri. Merge pending.
 
 ## Phase 3: Left-aligned single-column layout
 

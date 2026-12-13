@@ -101,6 +101,7 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
         t.bullets, llm, matcher, lexicon, rules,
         approved_for_bullets=approved if allow_approved_in_bullets else [],
         bold_terms=ranked,
+        layout=master.layout,
     )
     t.bullets = outcome.bullets
 

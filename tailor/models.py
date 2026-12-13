@@ -49,6 +49,7 @@ class ParaStyle(BaseModel):
     before_auto: bool = False  # Word "Auto" spacing before
     after_auto: bool = False
     left_indent: float | None = None
+    right_indent: float | None = None
     hanging_indent: float | None = None
     style_name: str | None = None  # paragraph style in the source docx
     num_id: int | None = None  # numbering (bullet) definition in the source docx
@@ -316,6 +317,14 @@ class BulletStatus(str, Enum):
     fallback = "fallback"  # rewrite failed checks twice, original kept
 
 
+class LineMeasurement(BaseModel):
+    width_points: float
+    available_points: float
+    utilization: float
+    estimated_lines: int
+    actual_lines: int | None = None
+
+
 class TailoredBullet(BaseModel):
     source_id: str
     parent_id: str  # role, project or education source_id ("summary" for the summary)
@@ -325,6 +334,7 @@ class TailoredBullet(BaseModel):
     score: float = 0.0
     impact_score: float = 0.0
     bold_terms: list[str] = []
+    line: LineMeasurement | None = None
     issues: list[Issue] = []
 
 
