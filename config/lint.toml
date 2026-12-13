@@ -13,6 +13,7 @@ banned_phrases = [
     "worked on",
     "duties included",
     "tasked with",
+    "automated python scripts",
 ]
 
 # Buzzwords. Matched as whole words.
@@ -48,6 +49,26 @@ buzzwords = [
     "thought leader",
     "move the needle",
     "state-of-the-art",
+]
+
+[quality]
+require_strong_start = true
+strong_verbs = [
+    "accelerated", "achieved", "analyzed", "architected", "assessed", "automated", "built",
+    "captured", "centralized", "completed", "configured", "constructed", "created", "cut", "debugged",
+    "decreased", "delivered", "deployed", "designed", "detected", "developed", "diagnosed",
+    "documented", "drove", "eliminated", "enabled", "engineered", "enhanced", "established",
+    "evaluated", "executed", "expanded", "extracted", "forecasted", "generated", "grew",
+    "identified", "implemented", "improved", "increased", "integrated", "investigated",
+    "launched", "led", "maintained", "managed", "mapped", "migrated", "modeled", "monitored", "optimized",
+    "orchestrated", "organized", "overhauled", "owned", "parsed", "patched", "performed",
+    "piloted", "planned", "prevented", "prioritized", "processed", "produced", "programmed",
+    "prototyped", "published", "ran", "rebuilt", "reduced", "refactored", "refined",
+    "released", "remediated", "researched", "resolved", "restored", "reviewed", "rewrote",
+    "saved", "scaled", "secured", "separated", "shipped", "simulated", "simplified",
+    "standardized", "streamlined", "strengthened", "structured", "tested", "tracked",
+    "trained", "transformed", "translated", "triaged", "unified", "updated", "upgraded",
+    "validated", "verified", "visualized", "wrote", "set", "reset", "kept", "escalated",
 ]
 
 [variety]

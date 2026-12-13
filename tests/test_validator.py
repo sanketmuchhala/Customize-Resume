@@ -270,3 +270,19 @@ def test_too_many_bold_terms_is_caught(lexicon):
         lexicon=lexicon,
     )
     assert "bold_too_many" in codes(issues)
+
+
+
+def test_source_metric_cannot_disappear(lexicon):
+    from tailor.validate.facts import check_facts
+    from tailor.validate.lint import LintRules
+
+    issues = check_facts(
+        "Triaged 150+ weekly SIEM alerts in Splunk",
+        "Triaged weekly SIEM alerts in Splunk",
+        [], lexicon, "b1")
+    assert any(issue.code == "missing_number" for issue in issues)
+
+
+def test_weak_opening_is_rejected(rules):
+    assert any(issue.code == "weak_opening" for issue in lint_bullet("Responsible for Splunk alerts", rules))
