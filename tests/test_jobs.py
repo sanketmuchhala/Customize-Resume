@@ -10,7 +10,7 @@ from tailor.db import Database
 from tailor.db.jobs import JobStore
 from tailor.db.skills import SkillStore
 from tailor.importer.docx_import import import_docx
-from tailor.jobs.fetch import FetchError, NeedsPaste, fetch_posting, parse_posting
+from tailor.jobs.fetch import FetchError, NeedsPaste, fetch_posting
 from tailor.jobs.worker import JobWorker
 from tailor.llm.base import CachedLLM
 from tailor.llm.fake import FakeProvider

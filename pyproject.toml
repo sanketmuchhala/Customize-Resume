@@ -28,6 +28,7 @@ tailor = "tailor.cli:main"
 dev = [
     "pytest>=8.3",
     "httpx>=0.27",
+    "ruff>=0.8",
 ]
 
 [build-system]
@@ -36,6 +37,13 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["tailor"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

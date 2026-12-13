@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-import uuid
 
 from sqlalchemy import select
 

@@ -6,14 +6,14 @@ import logging
 import threading
 import uuid
 
-log = logging.getLogger("tailor.jobs")
-
 from tailor.config import Settings
 from tailor.db.jobs import JobStore
 from tailor.db.skills import SkillStore
 from tailor.jobs.fetch import NeedsPaste, fetch_posting
 from tailor.pipeline import run as pipeline
 from tailor.store import Store
+
+log = logging.getLogger("tailor.jobs")
 
 
 class JobWorker:

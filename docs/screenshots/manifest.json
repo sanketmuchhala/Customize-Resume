@@ -1,0 +1,56 @@
+[
+  {
+    "file": "master.png",
+    "route": "#/master",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "skills.png",
+    "route": "#/skills",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "new.png",
+    "route": "#/new",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "jobs.png",
+    "route": "#/jobs",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "history.png",
+    "route": "#/history",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "fit.png",
+    "route": "#/run/20261213-202643-128b10/fit",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "review.png",
+    "route": "#/run/20261213-202643-128b10/review",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "export.png",
+    "route": "#/run/20261213-202643-128b10/export",
+    "data": "synthetic",
+    "viewport": "1440x1000"
+  },
+  {
+    "file": "export-mobile.png",
+    "route": "#/run/20261213-202643-128b10/export",
+    "data": "synthetic",
+    "viewport": "320x900"
+  }
+]

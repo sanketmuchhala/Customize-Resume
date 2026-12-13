@@ -15,7 +15,6 @@ from tailor import ROOT
 from tailor.validate.lexicon import Lexicon
 from tailor.validate.lint import LintRules
 
-
 DEFAULT_JOB_WEIGHTS = {
     "required": 0.30, "preferred": 0.10, "evidence": 0.12, "recency": 0.08,
     "experience": 0.10, "education": 0.05, "certifications": 0.05,

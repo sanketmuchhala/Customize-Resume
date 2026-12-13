@@ -6,7 +6,7 @@ from tailor import ROOT
 from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.validate.lexicon import Lexicon
 from tailor.validate.lint import LintRules
-from tests.fixtures.build_docx import FakeResume, build, default_resume
+from tests.fixtures.build_docx import build, default_resume
 
 
 @pytest.fixture(scope="module")

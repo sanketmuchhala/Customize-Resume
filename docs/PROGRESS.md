@@ -172,16 +172,16 @@ Phase record: complete on `feature/v2-phase-09` and merged into `feature/v2`. Ex
 
 ## Phase 10: Documentation and final validation
 
-- [ ] Update README features, setup, one start command, scoring, and no-invention guarantee in plain language.
-- [ ] Add sanitized screenshots of every application page.
-- [ ] Add and run Python lint and JavaScript syntax checks.
-- [ ] Run the complete unit, integration, database, API, PDF, browser, queue, editor, and golden test suites.
-- [ ] Verify `.gitignore` excludes secrets, personal data, SQLite files, resumes, and generated exports.
-- [ ] Confirm every checklist item and record any honest remaining limitation.
-- [ ] Merge `feature/v2-phase-10` into `feature/v2`.
-- [ ] Stop on `feature/v2`; ask before any push or merge to `main`.
+- [x] Update README features, setup, one start command, scoring, and no-invention guarantee in plain language.
+- [x] Add sanitized screenshots of every application page.
+- [x] Add and run Python lint and JavaScript syntax checks.
+- [x] Run the complete unit, integration, database, API, PDF, browser, queue, editor, and golden test suites.
+- [x] Verify `.gitignore` excludes secrets, personal data, SQLite files, resumes, and generated exports.
+- [x] Confirm every checklist item and record any honest remaining limitation.
+- [x] Merge `feature/v2-phase-10` into `feature/v2`.
+- [x] Stop on `feature/v2`; ask before any push or merge to `main`.
 
-Phase record: not started.
+Phase record: complete on `feature/v2-phase-10` and merged into `feature/v2`. README covers setup, the single `./run.sh` start command, every screen, scoring, and the no-invention guarantee. `tools/browser_review.py` drives all eight screens plus mobile Export in Chromium against a synthetic fixture and fake model, exercises inline PDF editing and chat approval, fails on page errors or horizontal overflow, and writes nine screenshots with `manifest.json` (all `data: synthetic`). Captures now scroll to the top and wait for Apply and toasts to settle, so the sticky header is not painted mid-page. Reviewing them found two UI bugs, now fixed in `ui/css/app.css`: `.progress` was absolutely positioned everywhere, so Fit's nine score bars and the Jobs progress bars stacked at the bottom of the first viewport instead of their rows (absolute positioning is now scoped to the Review toolbar); and icon-less `.checks` items (Top strengths, Top gaps, Hard flags) were squeezed into the 20px icon column, one word per line. Ruff (`E4,E7,E9,F,I`) passes; `node --check` passes on all 10 UI modules. `.gitignore` was checked with `git check-ignore` for `.env`, `data/`, SQLite files, resume `.docx`/`.pdf`, and exports; no personal file is tracked. Tests: `164 passed, 1 skipped` (the skip is the real-resume golden test, which needs Calibri).
 
 ## Commit and test log
 
@@ -197,10 +197,11 @@ Phase record: not started.
 | Phase 7 | `feature/v2-phase-07` merged | 157 passed, 1 skipped | `07bf528` and phase merge |
 | Phase 8 | `feature/v2-phase-08` merged | 162 passed, 1 skipped | `555ad73` and phase merge |
 | Phase 9 | `feature/v2-phase-09` merged | 164 passed, 1 skipped | `bb00f4e` and phase merge |
+| Phase 10 | `feature/v2-phase-10` merged | 164 passed, 1 skipped | see phase merge |
 
 ## Open issues
 
-1. Calibri is absent, so three existing PDF tests fail and actual-resume rendering is blocked.
+1. Calibri is absent, so actual-resume rendering and the real-resume golden test are blocked; the suite itself now passes on portable fixtures.
 2. Poppler is absent, so golden raster tests are skipped.
 3. The current master does not contain the originally named Way to Web or Matangi roles. Their policies will be configurable and tested with fixtures; the Sanket master uses its own role policies.
 4. One-page and one-line constraints may make some JD outputs infeasible without content removal. The application must report this rather than fabricate or squeeze content.

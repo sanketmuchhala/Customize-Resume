@@ -1,6 +1,7 @@
 """Rendering, clean export, and fitting to one page."""
 
 import json
+
 import pytest
 from docx import Document
 from docx.oxml import OxmlElement
@@ -9,7 +10,6 @@ from lxml import etree
 
 from tailor import ROOT
 from tailor.config import load_settings
-from tailor.docx_util import xpath
 from tailor.importer.docx_import import import_docx
 from tailor.llm.base import CachedLLM
 from tailor.llm.fake import FakeProvider

@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from tailor.llm.base import CachedLLM, LLMError
 from tailor.models import BulletStatus, Issue, LayoutTokens, Severity, TailoredBullet
 from tailor.pipeline.match import Matcher
+from tailor.render.lines import LineMetricsError, bullet_capacity, measure_bullet, measure_bullets
 from tailor.validate.bold import check_bold, choose_bold
 from tailor.validate.facts import check_facts
-from tailor.render.lines import LineMetricsError, bullet_capacity, measure_bullet, measure_bullets
 from tailor.validate.lexicon import Lexicon
 from tailor.validate.lint import LintRules, first_verb, lint_bullet, lint_variety
 

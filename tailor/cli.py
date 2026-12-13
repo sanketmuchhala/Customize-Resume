@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -90,12 +89,12 @@ def cmd_golden(args) -> int:
 
 def cmd_run(args) -> int:
     """Whole pipeline for one JD, with automatic placement and gaps left out."""
-    from tailor.pipeline import run as pipeline
     from tailor.db import Database
     from tailor.db.jobs import JobStore
     from tailor.db.skills import SkillStore
     from tailor.llm.base import CachedLLM
     from tailor.llm.openrouter import make_provider
+    from tailor.pipeline import run as pipeline
     from tailor.render.fit import export, export_basename
     from tailor.store import Store
 
