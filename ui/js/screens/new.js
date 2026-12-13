@@ -1,10 +1,11 @@
-// New application: paste a JD, name the company and role, pick an industry, analyze.
-import { api, emptyState, h, mount, pageHead, withBusy } from "../dom.js";
+// New application: paste a JD (analyzed now), or paste job links (one per line) that the
+// background queue reads and scores, shown on the Jobs page.
+import { api, emptyState, h, mount, pageHead, toast, withBusy } from "../dom.js";
 import { refreshStatus } from "../app.js";
 
 const DRAFT_KEY = "newApplicationDraft";
 
-export async function render(view) {
+export async function render(view, query = "") {
   const [status, industries] = await Promise.all([refreshStatus(), api("/api/industries")]);
   if (status && !status.master) {
     mount(view, pageHead("New application"),
@@ -75,10 +76,56 @@ export async function render(view) {
       h("span.spacer"), clear, go),
     errors);
 
+  // ----- job links -----
+  const links = h("textarea.links", { rows: 8, spellcheck: false, value: sessionStorage.getItem(DRAFT_KEY + ":links") || "",
+    placeholder: "https://boards.greenhouse.io/acme/jobs/123\nhttps://jobs.lever.co/acme/abc-def\nhttps://acme.wd5.myworkdayjobs.com/...",
+    "aria-label": "Job links, one per line" });
+  const linkCount = h("span.small.muted");
+  const tailorToo = h("input", { type: "checkbox" });
+  const linkIndustry = h("select", h("option", { value: "" }, "Detect from each posting"),
+    industries.map(i => h("option", { value: i }, labelOf(i))));
+  const countLinks = () => {
+    const n = links.value.split(/[\s,]+/).filter(x => /^https?:\/\//i.test(x.trim())).length;
+    linkCount.textContent = `${n} link${n === 1 ? "" : "s"}`;
+    sessionStorage.setItem(DRAFT_KEY + ":links", links.value);
+  };
+  links.addEventListener("input", countLinks);
+  countLinks();
+  const linkErrors = h("div");
+  const add = h("button.primary", { type: "submit", disabled: status && !status.api_key }, "Add to Jobs");
+  const linkForm = h("form.stack", {
+    onsubmit: async e => {
+      e.preventDefault();
+      const out = await withBusy(add, "Adding", () => api("/api/jobs", { method: "POST", body: {
+        urls: links.value, industry: linkIndustry.value, tailor: tailorToo.checked } }), linkErrors);
+      if (out) {
+        sessionStorage.removeItem(DRAFT_KEY + ":links");
+        if (out.skipped.length) toast(`Skipped ${out.skipped.length}: ${out.skipped.slice(0, 3).join("; ")}`, "bad");
+        location.hash = "#/jobs";
+      }
+    },
+  },
+    h("div.card.stack",
+      h("label", h("span.row", "Job links, one per line", h("span.spacer"), linkCount), links),
+      h("div.fields",
+        h("label", "Industry", linkIndustry),
+        h("label.check-row", { style: { alignSelf: "end" } }, tailorToo, "Also tailor and export each one (slow: a few minutes per job)"))),
+    h("div.row",
+      h("p.small.muted", { style: { maxWidth: "62ch" } },
+        "Greenhouse, Lever, Ashby, Workday, SmartRecruiters, iCIMS and most career pages are read automatically. LinkedIn, Indeed and pages behind a sign-in are marked \"needs paste\". Page text is only used to pull out requirements."),
+      h("span.spacer"), add),
+    linkErrors);
+
+  const linksMode = query.split("&").includes("links");
+  const tab = (id, label, on) => h("a.btn.small" + (on ? ".accent" : ".ghost"), { href: id ? "#/new?links" : "#/new",
+    "aria-current": on ? "page" : null }, label);
   mount(view,
-    pageHead("New application", "Paste a job description. You will see how well your master resume fits and decide on any missing skills before anything is rewritten."),
-    form);
-  (saved.jd ? go : company).focus();
+    pageHead("New application", linksMode
+      ? "Paste one or more job links. Each one is read, scored and added to Jobs in the background."
+      : "Paste a job description. You will see how well you match, which skills are placed and what is missing before anything is rewritten."),
+    h("div.row.mode-tabs", tab("", "Paste a posting", !linksMode), tab("links", "Job links", linksMode)),
+    linksMode ? linkForm : form);
+  if (linksMode) links.focus(); else (saved.jd ? go : company).focus();
 }
 
 function labelOf(slug) {

@@ -72,6 +72,47 @@ class DemandRow(Base):
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class JobRow(Base):
+    """One job you are applying to: its link, its run (tailored resume) and where it is in the queue."""
+
+    __tablename__ = "jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    batch: Mapped[str] = mapped_column(String(40), default="", index=True)
+    url: Mapped[str] = mapped_column(String(2000), default="")
+    source: Mapped[str] = mapped_column(String(40), default="paste")  # greenhouse, lever, page, paste, ...
+    # queued, fetching, needs_paste, analyzing, ready, tailoring, done, error
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    stage: Mapped[str] = mapped_column(String(200), default="")  # progress text
+    company: Mapped[str] = mapped_column(String(120), default="")
+    title: Mapped[str] = mapped_column(String(120), default="")
+    location: Mapped[str] = mapped_column(String(120), default="")
+    jd_text: Mapped[str] = mapped_column(Text, default="")  # fetched or pasted; untrusted
+    industry: Mapped[str] = mapped_column(String(40), default="")
+    run_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    score: Mapped[float | None] = mapped_column(nullable=True)
+    verdict: Mapped[str] = mapped_column(String(40), default="")
+    flags: Mapped[list] = mapped_column(JSON, default=list)  # [{code, label, status}]
+    error: Mapped[str] = mapped_column(Text, default="")
+    tailor_after: Mapped[bool] = mapped_column(default=False)  # tailor and export once analyzed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class VersionRow(Base):
+    """A saved state of a job's tailored resume: after analysis, rewrite, export, or your edits."""
+
+    __tablename__ = "versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(Integer, index=True)
+    run_id: Mapped[str] = mapped_column(String(40), index=True)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    data: Mapped[dict] = mapped_column(JSON)  # TailoredResume as JSON
+    files: Mapped[list] = mapped_column(JSON, default=list)  # exported file names at that point
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 # ---------- API shapes ----------
 
 

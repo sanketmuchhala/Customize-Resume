@@ -77,14 +77,14 @@
 - [x] Unit tests for the scoring math
 
 ## Phase 7: Job links and batch mode
-- [ ] URLs (one per line) or pasted text on the new application screen
-- [ ] Fetch and extract: Greenhouse, Lever, Workday, Ashby, iCIMS, career pages; Playwright when JS is needed
-- [ ] Blocked or login pages marked "needs paste"
-- [ ] Fetched content treated as untrusted (extraction only)
-- [ ] Jobs dashboard: company, title, score, flags, status; sort and filter
-- [ ] Background queue with progress
-- [ ] Export each, or download all as a zip with clear names
-- [ ] Each job keeps its own resume, history and versions in the database
+- [x] URLs (one per line) or pasted text on the new application screen
+- [x] Fetch and extract: Greenhouse, Lever, Workday, Ashby, iCIMS, career pages; Playwright when JS is needed
+- [x] Blocked or login pages marked "needs paste"
+- [x] Fetched content treated as untrusted (extraction only)
+- [x] Jobs dashboard: company, title, score, flags, status; sort and filter
+- [x] Background queue with progress
+- [x] Export each, or download all as a zip with clear names
+- [x] Each job keeps its own resume, history and versions in the database
 
 ## Phase 8: Collaborative export page
 - [ ] Live document preview from the real pipeline, refreshed after every change
@@ -241,5 +241,23 @@
 - Open issues: generic JD keywords ("logging", "policies") can count as gaps even when related skills exist; better lexicon aliases would help (Phase 9 content work).
 - Tests: 214 passed (`tests/test_score.py` covers the scoring math); ruff clean.
 
+### Phase 7 (done)
+- Done:
+  - `tailor/fetch.py`: job boards through their public JSON APIs (Greenhouse incl. embedded frames, Lever incl. EU, Ashby, Workday CXS, SmartRecruiters); any other page (iCIMS, career sites) through its schema.org JobPosting block, else the main visible text; pages built by JavaScript are rendered in your installed Chrome through Playwright and read again.
+  - Needs paste: LinkedIn, Indeed, Glassdoor, ZipRecruiter, Wellfound, Handshake (no request is made), sign-in pages (password field, login redirect, "sign in to view"), 401/403/429/503 and other HTTP errors, pages with no posting. Each with a plain reason.
+  - Untrusted page text: hidden elements (display:none, hidden, aria-hidden, scripts, forms, nav, footer) are dropped, and the text then goes through the same extraction-only path as a pasted JD. Title, company and location are single-line labels capped in length.
+  - Links to this computer or a private network are refused, and an httpx request hook checks every request (redirects included) before it is sent, so a redirect to 127.0.0.1 is never contacted.
+  - Jobs in the database (`jobs` and `versions` tables, same SQLite file): link, source, status, progress text, company, title, location, JD text, run id, score, verdict, flags, error. A version row is saved after each step (Analyzed, Rewritten, Exported, Tailored and exported, Rescored, Imported), holding the TailoredResume JSON and the exported file names.
+  - `tailor/jobs.py`: one background worker thread runs steps in order (queued, fetching, analyzing, ready; tailoring, done; needs_paste; error). Jobs left mid-step when the app stopped go back on the queue at startup.
+  - API: `POST /api/jobs` (links one per line, or a pasted posting; optional tailor-and-export), `GET /api/jobs`, `POST /api/jobs/{id}/paste`, `/retry`, `POST /api/jobs/tailor`, `GET /api/jobs/{id}/versions`, `DELETE /api/jobs/{id}`, `GET /api/jobs/download.zip?ids=&kind=pdf|docx|both`. Pasted runs from the New screen and runs made before Phase 7 get jobs too.
+  - UI: New application has "Paste a posting" and "Job links" modes; Jobs page with search, status filter, sort (newest, best match, company), queue progress, per-job actions (Paste posting, Retry, Tailor, Open, PDF, Delete), bulk Tailor selected and Download selected, Download all PDFs. It refreshes every 2.5 s while jobs are working.
+- Decisions:
+  - One worker, one job at a time: the free model is slow and LibreOffice should not run twice at once.
+  - Batch default is score only; tailoring (rewrite and export, minutes per job) is opt-in per batch or per job.
+  - Zip names: Company_Title_Name_Resume.pdf, duplicates numbered.
+- Live checks (public postings, fake model): Greenhouse (GitLab), Lever (Palantir), Ashby, Workday (NVIDIA) all read with title, company and full text; the NVIDIA page also read through JSON-LD and through Chrome; LinkedIn marked needs paste. A 5-link batch ran through the real worker; two jobs tailored and exported; the zip held 4 clearly named files.
+- Open issues: none.
+- Tests: 247 passed (`tests/test_fetch.py`, `tests/test_jobs.py`); ruff clean.
+
 ## Next step
-Phase 7 (Job links and batch mode).
+Phase 8 (Collaborative export page).

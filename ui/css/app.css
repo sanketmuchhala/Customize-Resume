@@ -367,6 +367,25 @@ dialog.skill-dialog { width: min(760px, 94vw); }
 dialog.skill-dialog .dlg-body { max-height: 66vh; gap: 12px; }
 @media (max-width: 640px) { .skill-row { grid-template-columns: 1fr; } .skill-actions { justify-content: flex-start; } }
 
+/* ---------- Jobs ---------- */
+.jobs-toolbar input[type="search"] { max-width: 280px; }
+.jobs-toolbar select { width: auto; }
+.job-progress { display: grid; gap: 10px; margin-bottom: 12px; }
+.qbar { height: 6px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.qbar-fill { height: 100%; background: var(--accent); border-radius: 4px; transition: width .3s ease; }
+@media (prefers-reduced-motion: reduce) { .qbar-fill { transition: none; } }
+table.jobs td:first-child, table.jobs th:first-child { width: 32px; padding-right: 0; }
+.job-actions { gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.job-error { color: var(--bad); max-width: 46ch; margin-top: 4px; }
+.url { word-break: break-all; }
+a.btn.disabled { opacity: .5; pointer-events: none; }
+.dot-spin { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; vertical-align: -1px; }
+@media (prefers-reduced-motion: reduce) { .dot-spin { animation: none; } }
+.mode-tabs { margin-bottom: 4px; gap: 6px; }
+.mode-tabs a[aria-current="page"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+textarea.links { min-height: 180px; font: 14px/1.6 var(--mono, ui-monospace, monospace); }
+
 /* ---------- History ---------- */
 table.runs { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.runs th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--line); }
