@@ -175,8 +175,9 @@ class StyleResolver:
         align = self._ppr_value(p, lambda f: f.alignment)
         rule = self._ppr_value(p, lambda f: f.line_spacing_rule)
         line = self._ppr_value(p, lambda f: f.line_spacing)
-        left = p.paragraph_format.left_indent
-        first = p.paragraph_format.first_line_indent
+        left = self._ppr_value(p, lambda f: f.left_indent)
+        right = self._ppr_value(p, lambda f: f.right_indent)
+        first = self._ppr_value(p, lambda f: f.first_line_indent)
 
         line_rule, line_value = None, None
         if rule in (WD_LINE_SPACING.AT_LEAST,):
@@ -211,6 +212,7 @@ class StyleResolver:
             line_rule=line_rule,
             line_value=round(line_value, 4) if line_value is not None else None,
             left_indent=round(left.pt, 2) if left is not None else None,
+            right_indent=round(right.pt, 2) if right is not None else None,
             hanging_indent=round(-first.pt, 2) if first is not None and first < 0 else None,
             style_name=p.style.name if p.style is not None else None,
             num_id=int(num_ids[0]) if num_ids else None,

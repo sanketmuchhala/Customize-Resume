@@ -117,6 +117,10 @@ export async function render(view, runId) {
           h("div.text", b.original_text)),
         h("div",
           h("div.side-label", "Tailored", h("span.pill", { class: cls }, label),
+            b.line && h("span.pill", {
+              class: (b.line.actual_lines ?? b.line.estimated_lines) === 1 ? "ok" : "warn",
+              title: `${Math.round(b.line.utilization * 100)}% of the measured line capacity`,
+            }, `${b.line.actual_lines ?? b.line.estimated_lines} line · ${b.line.width_points}/${b.line.available_points} pt`),
             seen.has(b.source_id) && h("span.pill.ok", "Reviewed")),
           right,
           b.issues.length > 0 && h("div.issues", b.issues.map(i =>

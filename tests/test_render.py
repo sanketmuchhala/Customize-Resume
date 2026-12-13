@@ -186,6 +186,18 @@ def test_export_makes_matching_pdf_with_clean_metadata(tmp_path, setup):
 
 
 @pytest.mark.libreoffice
+def test_two_line_bullet_is_rejected_by_pdf_audit(tmp_path, setup):
+    master, settings, t = setup
+    bullet = t.bullets[0]
+    bullet.final_text += " with weekly SIEM alerts in Splunk" * 2
+    res = export(t, master, settings, tmp_path / "run")
+    assert res.pages == 1
+    checks = {c.check: c for c in t.audit_report.checks}
+    assert not checks["one_line_bullets"].passed
+    assert bullet.line.actual_lines == 2
+
+
+@pytest.mark.libreoffice
 def test_long_resume_is_trimmed_to_one_page_without_touching_layout(tmp_path, lexicon):
     fake = default_resume()
     for n in range(3):

@@ -22,6 +22,7 @@ from tailor.models import MasterResume, TailoredResume
 from tailor.render.clean import audit_content, audit_docx, clean_docx
 from tailor.render.docx_render import RenderError, render_docx
 from tailor.render.fonts import check_fonts, docx_fonts
+from tailor.render.lines import audit_pdf_lines, measure_bullets
 from tailor.render.pdf import PdfError, clean_pdf_metadata, docx_to_pdf_many, page_count
 from tailor.template.build import TemplateError, ensure_template
 
@@ -130,7 +131,8 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     soffice = settings.soffice() if make_pdf else None
     report = t.audit_report
     report.checks = [c for c in report.checks if not c.check.startswith(
-        ("docx_", "pdf_", "page_", "layout_", "header_", "fonts_", "no_empty", "no_em", "headings_"))]
+        ("docx_", "pdf_", "page_", "layout_", "header_", "fonts_", "one_line", "role_bullet",
+         "no_empty", "no_em", "headings_"))]
     base = list(t.dropped_ids)  # anything dropped by hand stays dropped
     res = ExportResult(docx=docx_path, pdf=None, pages=None)
     sequence = drop_sequence(t, master, settings)
@@ -215,6 +217,8 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
                    if not leaks else f"still set: {leaks}")
         report.add("fonts_embedded", True,
                    f"PDF embeds the resume's own fonts: {', '.join(sorted(docx_fonts(docx_path)))}")
+        lines_ok, lines_detail, _ = audit_pdf_lines(final_pdf, t, master)
+        report.add("one_line_bullets", lines_ok, lines_detail)
         report.add("page_count", res.pages == settings.max_pages,
                    f"Exactly {res.pages} page; {len(t.dropped_ids)} item(s) dropped to fit"
                    if res.pages == settings.max_pages else
@@ -222,7 +226,10 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     elif not soffice:
         report.add("pdf_created", False, "No PDF was made: LibreOffice was not found."
                    if make_pdf else "No PDF was requested.")
+        report.add("one_line_bullets", False, "A rendered PDF is required to verify one-line bullets.")
     removed = set(t.policy_dropped_ids) | set(t.dropped_ids)
+    if res.pdf is None:
+        measure_bullets([b for b in t.bullets if b.parent_id != "summary" and b.source_id not in removed], t.layout)
     role_problems = []
     role_details = []
     for role in master.roles:

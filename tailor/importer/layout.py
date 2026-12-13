@@ -70,6 +70,7 @@ def _style_for(kind: str, samples: list[Sample], res: StyleResolver) -> ParaStyl
         before_auto=bool(_mode([st.before_auto for st in pool])),
         after_auto=bool(_mode([st.after_auto for st in pool])),
         left_indent=_mode([st.left_indent for st in pool], keep_none=True),
+        right_indent=_mode([st.right_indent for st in pool], keep_none=True),
         hanging_indent=_mode([st.hanging_indent for st in pool], keep_none=True),
         style_name=_mode([st.style_name for st in pool]),
         num_id=_mode([st.num_id for st in pool], keep_none=True),
