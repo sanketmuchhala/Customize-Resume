@@ -87,11 +87,11 @@
 - [x] Each job keeps its own resume, history and versions in the database
 
 ## Phase 8: Collaborative export page
-- [ ] Live document preview from the real pipeline, refreshed after every change
-- [ ] Chat turns requests into structured edit ops, shows a diff, applies on click
-- [ ] Every edit runs the full validator; failures explained with the closest valid alternative
-- [ ] Inline editing of bullets and skill lines
-- [ ] Version history: undo, redo, named snapshots, export from any version
+- [x] Live document preview from the real pipeline, refreshed after every change
+- [x] Chat turns requests into structured edit ops, shows a diff, applies on click
+- [x] Every edit runs the full validator; failures explained with the closest valid alternative
+- [x] Inline editing of bullets and skill lines
+- [x] Version history: undo, redo, named snapshots, export from any version
 
 ## Phase 9: Content quality
 - [ ] Strong specific verbs; no verb repeated within a role; substance first; outcomes only from the source
@@ -259,5 +259,19 @@
 - Open issues: none.
 - Tests: 247 passed (`tests/test_fetch.py`, `tests/test_jobs.py`); ruff clean.
 
+### Phase 8 (done)
+- Done:
+  - `tailor/edits.py`: every change is an EditOp (set_bullet, revert_bullet, remove, restore, move, add_skill), checked in order on a working copy and applied all or nothing. Rewording runs the full validator against the line's master text (no new numbers, dates, tools or names; no banned phrases or characters); line fit and verb variety come back as warnings. Remove and restore cover lines, whole roles and projects, master skills and placed skills; restore can also add back master lines that were not selected. Skills can only come from the master skills lines or proven Skills-page skills ("you" placements survive placing again).
+  - Refusals come with the closest version that passes: dashes fixed, or the clause that adds the new fact dropped, ranked by similarity to what was asked; otherwise it says your current wording is the closest.
+  - `tailor/pipeline/chat.py` (prompt chat-v1): the model gets the resume lines and ids, the master lines not shown and the skills you can add, never the JD. It returns ops only; failed rewordings get one retry with the reasons; nothing is applied until you click Apply.
+  - `tailor/history.py`: undo, redo and "go to step" in the database (`run_history`, `run_heads`); a new edit after undo drops the redo steps. Rewrites and re-placement are recorded once editing has started.
+  - Versions: named snapshots join the job's saved versions (Analyzed, Rewritten, Exported, ...); any version can be restored (as an undoable step) or exported on its own into `versions/<id>/` without touching the current resume.
+  - Live preview: `POST /api/runs/{id}/draft` runs the real export (fit loop included) into a draft folder and serves page images; skipped when nothing changed.
+  - API: `/edits` (with check_only), `/chat`, `/undo`, `/redo`, `/history/{seq}`, `/history`, `/snapshots`, `/versions/{vid}/restore|export|files/{kind}`, `/draft`, `/draft/{page}.png`; `GET /api/runs/{id}?editor=true` adds lines and skills that can be added back.
+  - UI: Export is now a two-column page: live preview on the left; Edit (inline lines, move, remove, master wording, add back, skill chips), Chat (proposals as diffs with checkboxes; refused ones show the alternative), History (edit steps, snapshots, restore and export any version) and Download and audit tabs on the right. Undo and Redo in the header and with Ctrl+Z / Ctrl+Shift+Z.
+- Checks: driven in Chrome (Playwright) with the synthetic resume: a refused inline edit and its alternative, a chat proposal applied, a snapshot, Ctrl+Z, a version export, a refused skill; light and dark. Real free model (synthetic resume): moved and shortened lines as asked and declined to add an invented "30%".
+- Open issues: none.
+- Tests: 265 passed (`tests/test_edits.py`); ruff clean.
+
 ## Next step
-Phase 8 (Collaborative export page).
+Phase 9 (Content quality).

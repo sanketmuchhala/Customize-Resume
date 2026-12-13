@@ -93,8 +93,16 @@ def place(t: TailoredResume, master: MasterResume, settings: Settings, ctx: Cont
     """Work out placed skills, gaps and the match score from the current context."""
     ctx = ctx or Context()
     matcher = Matcher.from_requirements(t.requirements, settings.lexicon(), settings.scoring.preferred_factor)
+    yours = [p for p in t.placed_skills if p.suggested_by == "you"]  # added by hand; kept if still proven
     t.placed_skills, t.gaps = place_skills(master, matcher, t.fit, t.industry, settings.frameworks(),
                                            ctx.known, settings.budget.fill_skills)
+    proven = {k.id for k in ctx.known if k.proven}
+    yours = [p for p in yours if p.skill_id in proven]
+    mine = {p.skill_id for p in yours}
+    # A skill you added stays yours, unless it now answers the JD; page filler never replaces it.
+    t.placed_skills = [p for p in t.placed_skills if p.skill_id not in mine or p.suggested_by != "fill"]
+    have = {p.skill_id for p in t.placed_skills}
+    t.placed_skills += [p for p in yours if p.skill_id not in have]
     t.match = score_match(master, t.requirements, matcher, ctx.known, settings.scoring, ctx.profile,
                           ctx.demand, ctx.jd_count)
     a = t.audit_report

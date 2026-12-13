@@ -113,6 +113,28 @@ class VersionRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class HistoryRow(Base):
+    """One step of a run's edit history on the export page, for undo and redo."""
+
+    __tablename__ = "run_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(40), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(200), default="")
+    data: Mapped[dict] = mapped_column(JSON)  # TailoredResume as JSON
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class HeadRow(Base):
+    """Which history step a run is at now (steps after it can be redone)."""
+
+    __tablename__ = "run_heads"
+
+    run_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+
+
 # ---------- API shapes ----------
 
 

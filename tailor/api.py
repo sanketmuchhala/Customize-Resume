@@ -6,9 +6,13 @@ through app.state.llm_factory, so tests can swap in a fake.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import shutil
+import threading
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -24,12 +28,16 @@ from starlette.types import Scope
 from tailor import ROOT
 from tailor.config import Settings, load_settings
 from tailor.db import DuplicateSkill, SkillIn, SkillsDB, evidence_items, to_out
+from tailor.edits import EditOp, Editor, EditRefused, apply_ops
 from tailor.fetch import Fetched, check_url, fetch_job
+from tailor.history import History
 from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.jobs import JobQueue, JobsDB, Steps, build_zip, job_out, new_batch, split_urls, zip_name
 from tailor.llm.base import CachedLLM, LLMError
-from tailor.models import BulletStatus, MasterResume, Severity
+from tailor.models import BulletStatus, MasterResume, Severity, TailoredResume
 from tailor.pipeline import run as pipeline
+from tailor.pipeline.chat import outline as chat_outline
+from tailor.pipeline.chat import propose as chat_propose
 from tailor.pipeline.match import Matcher
 from tailor.pipeline.rewrite import LINE_CODES, apply_bold, recheck_edit
 from tailor.pipeline.run import JDError
@@ -83,6 +91,20 @@ class PasteJD(BaseModel):
 
 class JobIds(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
+
+
+class EditsIn(BaseModel):
+    ops: list[EditOp] = Field(min_length=1, max_length=40)
+    label: str = Field(default="", max_length=200)
+    check_only: bool = False
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class SnapshotIn(BaseModel):
+    name: str = Field(default="", max_length=100)
 
 
 class BulletAction(BaseModel):
@@ -371,15 +393,20 @@ def create_app(settings: Settings | None = None,
         return t
 
     @app.get("/api/runs/{run_id}")
-    def get_run(run_id: str):
+    def get_run(run_id: str, editor: bool = False):
         t, m, d = load(run_id)
         files = sorted(p.name for p in d.iterdir() if p.suffix in (".docx", ".pdf"))
         names = {r.source_id: f"{r.title}, {r.company}" for r in m.roles}
         names |= {p.source_id: p.name for p in m.projects}
         names |= {e.source_id: e.degree for e in m.education}
         names["summary"] = "Summary"
-        return {"run": t, "files": files, "parents": names,
-                "skills": {s.source_id: {"name": s.name, "category": s.category} for s in m.skills}}
+        out = {"run": t, "files": files, "parents": names,
+               "skills": {s.source_id: {"name": s.name, "category": s.category} for s in m.skills}}
+        if editor:  # what the export page can add back
+            o = chat_outline(t, m, Editor(t, m, settings, context(m).known))
+            out |= {"not_shown": o["not_shown"], "can_add": o["skills_you_can_add"],
+                    "history": history.state(run_id)}
+        return out
 
     @app.delete("/api/runs/{run_id}")
     def delete_run(run_id: str):
@@ -388,6 +415,7 @@ def create_app(settings: Settings | None = None,
         skills_db.forget_run(run_id)
         while (row := jobs.for_run(run_id)) is not None:
             jobs.delete(row.id)
+        history.forget(run_id)
         return {"deleted": run_id}
 
     # ----- your details (for hard flags) -----
@@ -411,6 +439,7 @@ def create_app(settings: Settings | None = None,
         store.save_run(t)
         if (row := jobs.for_run(run_id)) is not None and row.score != (t.match.score if t.match else None):
             jobs.record(row.id, t, "Rescored")
+        history.note(t, "Skills placed again from the Skills page")
         return t
 
     @app.post("/api/runs/{run_id}/rewrite")
@@ -421,6 +450,7 @@ def create_app(settings: Settings | None = None,
         store.save_run(t)
         if (row := jobs.for_run(run_id)) is not None:
             jobs.record(row.id, t, "Rewritten")
+        history.note(t, "Rewritten by the model")
         return t
 
     @app.patch("/api/runs/{run_id}/bullets/{source_id}")
@@ -500,6 +530,169 @@ def create_app(settings: Settings | None = None,
             raise HTTPException(404, "No PDF yet. Export first.")
         try:
             img = page_image(pdfs[0], page, d / f".preview-{page}.png")
+        except IndexError as e:
+            raise HTTPException(404, str(e)) from e
+        return FileResponse(img, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    # ----- the export page: edits, chat, history, versions, live preview -----
+    history = History(skills_db)
+    app.state.history = history
+    draft_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+
+    def history_state(run_id: str) -> dict:
+        return history.state(run_id)
+
+    def job_for(t) -> int:
+        """The job a run belongs to, made now for a run that has none."""
+        row = jobs.for_run(t.run_id)
+        if row is None:
+            row = jobs.create(company=t.company, title=t.role_title, industry=t.industry, source="paste",
+                              status="ready", run_id=t.run_id)
+        return row.id
+
+    def commit(before, after, label: str):
+        store.save_run(after)
+        history.record(before, after, label)
+        return {"run": after, "history": history_state(after.run_id)}
+
+    def edit_label(results) -> str:
+        if len(results) == 1:
+            return results[0].summary
+        return f"{results[0].summary} and {len(results) - 1} more"
+
+    @app.post("/api/runs/{run_id}/edits")
+    def edits(run_id: str, body: EditsIn):
+        """Check ops (check_only) or apply them all. Nothing is applied if any op fails."""
+        t, m, _ = load(run_id)
+        known = context(m).known
+        if body.check_only:
+            return {"results": Editor(t, m, settings, known).check_all(body.ops)}
+        try:
+            new, results = apply_ops(t, m, settings, body.ops, known)
+        except EditRefused as e:
+            return JSONResponse(status_code=422, content={
+                "detail": str(e) or "Nothing to change.",
+                "results": [r.model_dump(mode="json") for r in e.results]})
+        return {**commit(t, new, body.label or edit_label(results)), "results": results}
+
+    @app.post("/api/runs/{run_id}/chat")
+    def chat(run_id: str, body: ChatIn):
+        t, m, _ = load(run_id)
+        known = context(m).known
+        rules = settings.lint_rules()
+        return chat_propose(body.message, t, m, lambda: Editor(t, m, settings, known), llm(),
+                            sorted(set(rules.banned_phrases + rules.buzzwords)))
+
+    @app.get("/api/runs/{run_id}/history")
+    def get_history(run_id: str):
+        t, _, _ = load(run_id)
+        snaps = jobs.versions(job_for(t))
+        return {**history_state(run_id),
+                "versions": [{"id": v.id, "label": v.label, "files": v.files, "created_at": v.created_at.isoformat(),
+                              "score": (v.data.get("match") or {}).get("score")} for v in snaps]}
+
+    def move_to(run_id: str, state) -> dict:
+        if state is None:
+            raise HTTPException(409, "Nothing to go back or forward to.")
+        state.run_id = run_id
+        store.save_run(state)
+        return {"run": state, "history": history_state(run_id)}
+
+    @app.post("/api/runs/{run_id}/undo")
+    def undo(run_id: str):
+        load(run_id)
+        return move_to(run_id, history.undo(run_id))
+
+    @app.post("/api/runs/{run_id}/redo")
+    def redo(run_id: str):
+        load(run_id)
+        return move_to(run_id, history.redo(run_id))
+
+    @app.post("/api/runs/{run_id}/history/{seq}")
+    def go_to(run_id: str, seq: int):
+        load(run_id)
+        return move_to(run_id, history.go(run_id, seq))
+
+    @app.post("/api/runs/{run_id}/snapshots")
+    def snapshot(run_id: str, body: SnapshotIn):
+        t, _, _ = load(run_id)
+        jobs.record(job_for(t), t, body.name.strip() or "Snapshot")
+        return get_history(run_id)
+
+    def version_or_404(run_id: str, vid: int):
+        t, m, d = load(run_id)
+        v = next((v for v in jobs.versions(job_for(t)) if v.id == vid), None)
+        if v is None:
+            raise HTTPException(404, "No such version of this resume.")
+        try:
+            state = TailoredResume.model_validate(v.data)
+        except ValueError as e:
+            raise HTTPException(409, "That version was saved by an older app and cannot be read.") from e
+        state.run_id = run_id
+        return t, m, d, v, state
+
+    @app.post("/api/runs/{run_id}/versions/{vid}/restore")
+    def restore_version(run_id: str, vid: int):
+        t, _, _, v, state = version_or_404(run_id, vid)
+        return commit(t, state, f"Went back to the version \u201c{v.label}\u201d")
+
+    @app.post("/api/runs/{run_id}/versions/{vid}/export")
+    def export_version(run_id: str, vid: int):
+        """Render a saved version to its own folder; the current resume is not changed."""
+        _, m, d, v, state = version_or_404(run_id, vid)
+        out = d / "versions" / str(vid)
+        shutil.rmtree(out, ignore_errors=True)
+        try:
+            res = export(state, m, settings, out, basename=export_basename(m, state))
+        except (RenderError, PdfError, FontError, TemplateError, KeyError) as e:
+            raise HTTPException(409, f"That version could not be exported: {e}") from e
+        files = sorted(p.name for p in out.iterdir() if p.suffix in (".docx", ".pdf"))
+        jobs.set_files(v.id, files)
+        return {"files": files, "pages": res.pages}
+
+    @app.get("/api/runs/{run_id}/versions/{vid}/files/{kind}")
+    def version_file(run_id: str, vid: int, kind: Literal["docx", "pdf"]):
+        _, _, d = load(run_id)
+        files = sorted((d / "versions" / str(vid)).glob(f"*.{kind}"))
+        if not files:
+            raise HTTPException(404, "Export that version first.")
+        media = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                 "pdf": "application/pdf"}[kind]
+        return FileResponse(files[0], media_type=media, filename=files[0].name)
+
+    @app.post("/api/runs/{run_id}/draft")
+    def draft(run_id: str):
+        """Render the current state the way Export would, into a draft folder, for the live preview."""
+        t, m, d = load(run_id)
+        key = hashlib.sha256(t.model_dump_json(exclude={"audit_report", "page_count", "page_fill",
+                                                        "dropped_ids", "created_at"}).encode()).hexdigest()[:16]
+        out = d / "draft"
+        stamp = out / "state.json"
+        with draft_locks[run_id]:
+            if stamp.exists():
+                saved = json.loads(stamp.read_text(encoding="utf-8"))
+                if saved.get("key") == key:
+                    return saved
+            shutil.rmtree(out, ignore_errors=True)
+            work = t.model_copy(deep=True)
+            try:
+                res = export(work, m, settings, out, basename="draft")
+            except (RenderError, PdfError, FontError, TemplateError) as e:
+                raise HTTPException(409, f"The preview could not be made: {e}") from e
+            info = {"key": key, "pdf": res.pdf is not None, "pages": res.pages, "fill": res.fill,
+                    "dropped": res.dropped, "failed": [c.check for c in work.audit_report.checks
+                                                       if not c.passed]}
+            stamp.write_text(json.dumps(info), encoding="utf-8")
+            return info
+
+    @app.get("/api/runs/{run_id}/draft/{page}.png")
+    def draft_page(run_id: str, page: int):
+        _, _, d = load(run_id)
+        pdf = d / "draft" / "draft.pdf"
+        if not pdf.exists():
+            raise HTTPException(404, "No preview yet.")
+        try:
+            img = page_image(pdf, page, d / "draft" / f"page-{page}.png")
         except IndexError as e:
             raise HTTPException(404, str(e)) from e
         return FileResponse(img, media_type="image/png", headers={"Cache-Control": "no-store"})
@@ -650,6 +843,7 @@ def create_app(settings: Settings | None = None,
             try:
                 store.delete_run(row.run_id)
                 skills_db.forget_run(row.run_id)
+                history.forget(row.run_id)
             except StoreError:
                 pass
         return {"deleted": job_id}

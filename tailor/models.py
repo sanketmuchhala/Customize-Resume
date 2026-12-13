@@ -314,7 +314,7 @@ class PlacedSkill(BaseModel):
     name: str
     category: str  # the master skills line it goes on
     term: str | None = None  # the JD term or framework it answers; None for page filler
-    suggested_by: Literal["jd", "industry", "fill"] = "jd"
+    suggested_by: Literal["jd", "industry", "fill", "you"] = "jd"  # "you": added on the export page
     reason: str = ""
 
     @property

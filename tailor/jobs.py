@@ -119,6 +119,13 @@ class JobsDB:
                 row.updated_at = _now()
             s.commit()
 
+    def set_files(self, version_id: int, files: list[str]) -> None:
+        with self.db.session() as s:
+            row = s.get(VersionRow, version_id)
+            if row is not None:
+                row.files = files
+                s.commit()
+
     def versions(self, job_id: int) -> list[VersionRow]:
         with self.db.session() as s:
             return list(s.scalars(select(VersionRow).where(VersionRow.job_id == job_id)

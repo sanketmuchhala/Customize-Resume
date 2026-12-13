@@ -367,6 +367,53 @@ dialog.skill-dialog { width: min(760px, 94vw); }
 dialog.skill-dialog .dlg-body { max-height: 66vh; gap: 12px; }
 @media (max-width: 640px) { .skill-row { grid-template-columns: 1fr; } .skill-actions { justify-content: flex-start; } }
 
+/* ---------- Export: preview, editor, chat, history ---------- */
+.export-grid.collab { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (min-width: 961px) { .preview-col { position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow: auto; padding-right: 4px; } }
+.preview-bar { padding: 10px 14px; }
+form.inline-form { flex-wrap: nowrap; }
+form.inline-form input { flex: 1; width: auto; min-width: 0; }
+.preview-bar .row { gap: 10px; }
+.preview-pages.stale img { opacity: .55; transition: opacity .2s; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; flex-wrap: wrap; }
+.tabs .tab { border: 0; background: none; border-radius: 0; padding: 9px 12px; color: var(--muted); font-weight: 600;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs .tab:hover { color: var(--ink); background: none; }
+.tabs .tab.on { color: var(--ink); border-bottom-color: var(--accent); }
+.edit-sec { display: grid; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.edit-sec h3, .edit-sec h4 { margin: 0; }
+.edit-sec h4 { font-size: 14px; }
+.edit-sec.off h4 { color: var(--muted); text-decoration: line-through; }
+h3.edit-group { margin: 10px 0 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.line-row { display: grid; gap: 4px; }
+textarea.line-edit { resize: none; overflow: hidden; min-height: 0; font-size: 14px; line-height: 1.45; padding: 7px 10px; }
+textarea.line-edit.checking { border-color: var(--accent); }
+.line-row.off textarea { text-decoration: line-through; opacity: .6; }
+.line-row.trimmed textarea { border-style: dashed; }
+.line-tools { gap: 6px; }
+button.icon { min-width: 30px; padding-left: 6px; padding-right: 6px; }
+ul.warn-list { margin: 0; padding-left: 18px; color: var(--warn); }
+details.not-shown summary { cursor: pointer; color: var(--muted); }
+details.not-shown .add-back { padding: 6px 0; border-bottom: 1px dashed var(--line); gap: 8px; flex-wrap: nowrap; }
+.skill-line { display: grid; gap: 6px; }
+.skill-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; }
+.skill-chip.off span { text-decoration: line-through; color: var(--muted); }
+.chip-x { border: 0; background: none; padding: 0 6px; min-height: 0; line-height: 1.6; color: var(--muted); border-radius: 999px; }
+.chip-x:hover { background: var(--surface-2); color: var(--ink); }
+.chat-log { display: grid; gap: 10px; max-height: 58vh; overflow: auto; padding: 2px; }
+.msg-you { justify-self: end; max-width: 85%; background: var(--accent-soft); padding: 8px 12px; border-radius: 12px 12px 2px 12px; }
+.msg-app { display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); padding: 10px 12px; border-radius: 12px 12px 12px 2px; }
+.msg-app p { margin: 0; }
+.proposal { border-top: 1px solid var(--line); padding-top: 8px; }
+.proposal.refused strong { color: var(--bad); }
+.diff { font-size: 14px; line-height: 1.5; padding: 6px 8px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.bad-text { color: var(--bad); }
+ol.history-steps { list-style: none; margin: 0; padding: 0; display: grid; }
+ol.history-steps li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+ol.history-steps li:last-child { border-bottom: 0; }
+ol.history-steps li.current { font-weight: 600; }
+
 /* ---------- Jobs ---------- */
 .jobs-toolbar input[type="search"] { max-width: 280px; }
 .jobs-toolbar select { width: auto; }
