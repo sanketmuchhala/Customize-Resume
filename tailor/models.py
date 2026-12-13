@@ -167,6 +167,7 @@ class Certification(BaseModel):
     name: str
     issuer: str | None = None
     date: str | None = None  # as written, e.g. "Issued Sep 2026"
+    sep: str | None = None  # separator between name and issuer as written; None means " | "
 
 
 class Skill(BaseModel):
