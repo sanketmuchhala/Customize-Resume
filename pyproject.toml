@@ -17,6 +17,7 @@ dependencies = [
     "pypdfium2>=4.30",
     "fonttools>=4.69.1",
     "pillow>=13.0.0",
+    "sqlalchemy>=2.0",
 ]
 
 [project.scripts]

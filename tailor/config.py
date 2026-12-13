@@ -76,6 +76,12 @@ class Settings:
     budget: Budget = Budget()
     max_lines: int = 2
     min_last_line: float = 0.40
+    db_path: Path | None = None
+
+    @property
+    def db(self) -> Path:
+        """SQLite file for skills, jobs and versions; next to master/ and runs/ by default."""
+        return self.db_path or self.master_json.parent.parent / "tailor.db"
 
     @property
     def max_pages(self) -> int:
@@ -157,6 +163,7 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         export_title=export.get("title", "{name} Resume"),
         config_dir=config_dir,
         budget=Budget.from_toml(budget),
+        db_path=root / paths["db"] if paths.get("db") else None,
         max_lines=int(data.get("lines", {}).get("max_lines", 2)),
         min_last_line=float(data.get("lines", {}).get("min_last_line", 0.40)),
     )

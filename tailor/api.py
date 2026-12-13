@@ -21,6 +21,7 @@ from starlette.types import Scope
 
 from tailor import ROOT
 from tailor.config import Settings, load_settings
+from tailor.db import DuplicateSkill, SkillIn, SkillsDB, evidence_items, to_out
 from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.llm.base import CachedLLM, LLMError
 from tailor.models import BulletStatus, Decision, MasterResume, Severity
@@ -95,6 +96,16 @@ def create_app(settings: Settings | None = None,
     app.state.settings = settings
     app.state.llm_factory = llm_factory or _default_llm_factory
     store = Store(settings.master_json, settings.runs_dir)
+    skills_db = SkillsDB(settings.db)
+    app.state.skills_db = skills_db
+
+    def sync_skills():
+        """Bring master skills into the database (adds new ones; never overwrites your edits)."""
+        if store.has_master():
+            master = store.load_master()
+            skills_db.seed_from_master(master, settings.lexicon())
+            return master
+        return None
 
     def llm() -> CachedLLM:
         try:
@@ -185,6 +196,7 @@ def create_app(settings: Settings | None = None,
     def put_master(master: MasterResume):
         from_import = not store.has_master()  # first save of a draft brings its layout
         warnings = store.save_master(master, from_import=from_import)
+        sync_skills()
         return {"saved": True, "warnings": warnings}
 
     @app.post("/api/master/import")
@@ -222,7 +234,83 @@ def create_app(settings: Settings | None = None,
         draft = store.load_draft()
         warnings = store.save_master(draft, from_import=True)
         store.draft_json.unlink(missing_ok=True)
+        sync_skills()
         return {"saved": True, "warnings": warnings}
+
+    # ----- skills -----
+    def _valid_ids(master) -> set[str]:
+        return set(evidence_items(master)) if master else set()
+
+    def _check_evidence(body: SkillIn, master) -> None:
+        bad = [e for e in body.evidence if e not in _valid_ids(master)]
+        if bad:
+            raise HTTPException(400, f"Not items on your master resume: {', '.join(bad[:5])}.")
+
+    @app.get("/api/skills")
+    def list_skills(q: str = "", category: str = ""):
+        master = sync_skills()
+        ids = _valid_ids(master)
+        cats = list(dict.fromkeys((master.order.skill_categories if master else []) + skills_db.categories()))
+        return {"skills": [to_out(r, ids) for r in skills_db.search(q, category)], "categories": cats}
+
+    @app.post("/api/skills")
+    def create_skill(body: SkillIn):
+        master = sync_skills()
+        _check_evidence(body, master)
+        try:
+            row = skills_db.create(body, settings.lexicon())
+        except DuplicateSkill as e:
+            raise HTTPException(409, str(e)) from e
+        return to_out(row, _valid_ids(master))
+
+    @app.put("/api/skills/{skill_id}")
+    def update_skill(skill_id: int, body: SkillIn):
+        master = store.load_master() if store.has_master() else None
+        _check_evidence(body, master)
+        try:
+            row = skills_db.update(skill_id, body, settings.lexicon())
+        except KeyError:
+            raise HTTPException(404, "No such skill.") from None
+        except DuplicateSkill as e:
+            raise HTTPException(409, str(e)) from e
+        return to_out(row, _valid_ids(master))
+
+    @app.delete("/api/skills/{skill_id}")
+    def delete_skill(skill_id: int):
+        row = skills_db.get(skill_id)
+        if row is None:
+            raise HTTPException(404, "No such skill.")
+        if row.master_id and store.has_master() and any(
+                sk.source_id == row.master_id for sk in store.load_master().skills):
+            raise HTTPException(409, f'"{row.name}" is on your master skills lines. Remove it from the '
+                                     "master resume first, or it would come back on the next sync.")
+        skills_db.delete(skill_id)
+        return {"deleted": True}
+
+    @app.get("/api/skills/{skill_id}/evidence")
+    def skill_evidence(skill_id: int):
+        row = skills_db.get(skill_id)
+        if row is None:
+            raise HTTPException(404, "No such skill.")
+        master = store.load_master() if store.has_master() else None
+        items = evidence_items(master) if master else {}
+        ids = list(row.evidence or []) + ([row.master_id] if row.master_id else [])
+        return [items[i].__dict__ for i in dict.fromkeys(ids) if i in items]
+
+    @app.get("/api/evidence-items")
+    def all_evidence_items():
+        """Every master item a skill can be linked to, for the evidence picker."""
+        master = store.load_master()
+        return [it.__dict__ for it in evidence_items(master).values() if it.kind != "skills_line"]
+
+    @app.post("/api/skills/discover")
+    def discover_skills():
+        from tailor.pipeline.discover import discover
+
+        master = sync_skills()
+        if master is None:
+            raise HTTPException(404, "No master resume yet. Import your .docx first.")
+        return {"proposals": [p.__dict__ for p in discover(master, skills_db, llm(), settings.lexicon())]}
 
     # ----- runs -----
     @app.get("/api/runs")
@@ -235,6 +323,7 @@ def create_app(settings: Settings | None = None,
         t = pipeline.analyze(master, body.jd, llm(), settings, company=body.company.strip(),
                              role_title=body.role_title.strip(), industry=body.industry.strip())
         store.save_run(t, master, body.jd)
+        skills_db.record_demand(t.run_id, t.requirements.all_terms(), settings.lexicon())
         return t
 
     @app.get("/api/runs/{run_id}")
@@ -252,6 +341,7 @@ def create_app(settings: Settings | None = None,
     def delete_run(run_id: str):
         load(run_id)
         store.delete_run(run_id)
+        skills_db.forget_run(run_id)
         return {"deleted": run_id}
 
     @app.post("/api/runs/{run_id}/decisions")

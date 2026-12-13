@@ -138,7 +138,7 @@ p { margin: 0; }
 
 /* ---------- Forms ---------- */
 label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); font-weight: 550; }
-input[type="text"], input[type="url"], input[type="email"], select, textarea {
+input[type="text"], input[type="url"], input[type="email"], input[type="search"], select, textarea {
   font: 15px/1.5 var(--sans); color: var(--ink); background: var(--surface);
   border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 9px 11px; width: 100%;
 }
@@ -330,6 +330,31 @@ dialog .dlg-foot { padding: 14px 20px; border-top: 1px solid var(--line); displa
 @keyframes rise { from { transform: translate(-50%, 12px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .savebar { animation: none; } }
 @media (max-width: 560px) { .savebar .kbd-hint { display: none; } }
+
+/* ---------- Skills ---------- */
+.skills-toolbar input[type="search"] { max-width: 280px; }
+.skills-toolbar select { width: auto; }
+.skill-groups { display: grid; gap: 14px; margin-top: 16px; }
+.skill-group { padding: 6px 16px 10px; }
+.skill-group .group-title { margin: 10px 0 6px; }
+.skill-rows { display: grid; }
+.skill-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.skill-row:first-child { border-top: 0; }
+.skill-row.unproven strong { color: var(--muted); }
+.skill-main { display: grid; gap: 3px; min-width: 0; }
+.skill-actions { display: flex; gap: 2px; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; }
+.tag { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); text-transform: lowercase; }
+.evidence-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.evidence-list li { padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.evidence-pick { max-height: 240px; overflow: auto; display: grid; gap: 4px; margin-top: 8px; padding-right: 4px; }
+.evidence-pick .check-row { padding: 6px 8px; border-radius: var(--radius-sm); }
+.evidence-pick .check-row:hover { background: var(--surface-2); }
+.proposal { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; display: grid; gap: 4px; }
+fieldset.plain { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+fieldset.plain legend { font-size: 13px; color: var(--ink-2); font-weight: 550; margin-bottom: 4px; padding: 0; }
+dialog.skill-dialog { width: min(760px, 94vw); }
+dialog.skill-dialog .dlg-body { max-height: 66vh; gap: 12px; }
+@media (max-width: 640px) { .skill-row { grid-template-columns: 1fr; } .skill-actions { justify-content: flex-start; } }
 
 /* ---------- History ---------- */
 table.runs { width: 100%; border-collapse: collapse; font-size: 14px; }

@@ -53,12 +53,12 @@
 - [x] Golden test passes with only the alignment change; before/after page images (`docs/layout-before-after/`, synthetic resume)
 
 ## Phase 4: Skills database and page
-- [ ] SQLAlchemy models: Skill (name, canonical, aliases, category, proficiency, used_in, evidence, first/last used, notes), JD demand
-- [ ] Seed from the master's skills
-- [ ] Skills API: CRUD, search, category filter, evidence lookup
-- [ ] Skills page: browse, search, filter, add, edit, delete, where it's proven
-- [ ] Discover: AI suggests skills with evidence; one-click approve; never auto-adds
-- [ ] Unproven skills (no evidence, no proficiency) shown as unproven and kept off resumes
+- [x] SQLAlchemy models: Skill (name, canonical, aliases, category, proficiency, used_in, evidence, first/last used, notes), JD demand
+- [x] Seed from the master's skills
+- [x] Skills API: CRUD, search, category filter, evidence lookup
+- [x] Skills page: browse, search, filter, add, edit, delete, where it's proven
+- [x] Discover: AI suggests skills with evidence; one-click approve; never auto-adds
+- [x] Unproven skills (no evidence, no proficiency) shown as unproven and kept off resumes
 
 ## Phase 5: Automatic skill placement
 - [ ] Remove the "I have this / Undecided / Leave out" UI
@@ -180,5 +180,21 @@
   - An empty reply gets one more try, and 5xx errors are retried twice in our own loop.
 - Tests: 156 passed; ruff clean.
 
+### Phase 4 (done)
+- Done:
+  - `tailor/db.py`: SQLAlchemy 2 models for skills (name, canonical, aliases, category, proficiency, evidence, first/last used, notes) and JD demand (terms per run). The file is opened on first use, so importing the app never creates `data/tailor.db`.
+  - Seeding from the master's skills lines is idempotent and never overwrites your edits. The API re-syncs after every master save.
+  - Lookup goes through aliases and `config/tech_lexicon.txt` (for example, "Azure AD" finds Microsoft Entra ID).
+  - Skills API: list/search/category filter, create, update, delete (refused for skills still on the master's lines), evidence lookup, evidence picker, Discover.
+  - Discover (`tailor/pipeline/discover.py`): the AI suggests skills, and the code keeps only those named in the cited master text. Nothing is saved until you click Approve.
+  - Skills page (`#/skills`): browse, search, filter, add, edit, delete, see where each skill is proven, Discover.
+  - Each new run records the terms its JD asks for (`record_demand`). Deleting a run removes its counts.
+- Decisions:
+  - Being on the master's skills lines counts as proof (user's call). Status is `proven` (linked evidence), `skills_line` (only on the skills lines) or `unproven` (no evidence, no proficiency; kept off resumes).
+  - The database path defaults to `tailor.db` next to `master/` and `runs/`, so tests that point the master at a temp folder get a temp database too.
+- Results on the real resume: 53 skills seeded (21 proven, 32 skills-line only).
+- Open issues: none.
+- Tests: 166 passed; ruff clean.
+
 ## Next step
-Phase 4 (Skills database).
+Phase 5 (Automatic skill placement).

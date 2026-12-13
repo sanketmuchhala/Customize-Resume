@@ -5,6 +5,8 @@ master_docx = "data/master/Resume_Modi.docx"
 master_json = "data/master/master_resume.json"
 runs_dir = "data/runs"
 cache_dir = "data/cache"
+# The SQLite database (skills, JD demand, jobs, versions) lives in the folder above
+# master_json, i.e. data/tailor.db. Set db = "..." here only to move it.
 
 [llm]
 provider = "openrouter"

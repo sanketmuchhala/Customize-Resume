@@ -6,6 +6,7 @@ import * as fit from "./screens/fit.js";
 import * as review from "./screens/review.js";
 import * as exportScreen from "./screens/export.js";
 import * as history from "./screens/history.js";
+import * as skills from "./screens/skills.js";
 
 const view = document.getElementById("view");
 export const state = { status: null };
@@ -14,6 +15,9 @@ const routes = [
   [/^#\/master$/, () => master.render(view), "master"],
   [/^#\/new$/, () => newApp.render(view), "new"],
   [/^#\/history$/, () => history.render(view), "history"],
+  [/^#\/skills(?:\?add=([^&]*)(?:&category=([^&]*))?)?$/,
+    m => skills.render(view, m[1] ? { name: decodeURIComponent(m[1]), category: m[2] ? decodeURIComponent(m[2]) : undefined } : null),
+    "skills"],
   [/^#\/run\/([\w-]+)\/fit$/, m => fit.render(view, m[1]), "history"],
   [/^#\/run\/([\w-]+)\/review$/, m => review.render(view, m[1]), "history"],
   [/^#\/run\/([\w-]+)\/export$/, m => exportScreen.render(view, m[1]), "history"],
