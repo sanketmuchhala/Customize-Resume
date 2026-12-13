@@ -9,6 +9,9 @@ from tailor.db.skills import SkillInput, SkillStore
 from tailor.importer.docx_import import import_docx
 from tailor.llm.base import CachedLLM
 from tailor.llm.fake import FakeProvider
+from tailor.models import JobRequirements
+from tailor.pipeline.match import Matcher
+from tailor.pipeline.skills import resolve_placements
 from tailor.validate.lexicon import Lexicon
 from tests.fixtures.build_docx import build
 
@@ -74,3 +77,26 @@ def test_discover_requires_valid_evidence_and_never_inserts(setup):
     assert store.resolve("VirtualBox") is None
     created = store.create(SkillInput.model_validate(result["suggestions"][0]), master)
     assert created.eligible and store.resolve("VirtualBox").id == created.id
+
+
+
+def test_automatic_placement_uses_aliases_ai_categories_and_gaps(setup):
+    master, store = setup
+    entra = store.create(SkillInput(
+        name="Entra ID", canonical_name="Microsoft Entra ID", aliases=["Azure AD"],
+        category="Identity", proficiency="working",
+    ), master)
+    store.create(SkillInput(name="Unproven Cloud"), master)
+    master.order.skill_categories.append("Identity & Access")
+    matcher = Matcher.from_requirements(JobRequirements(
+        tools=["Azure AD", "Kubernetes"], frameworks=["PCI DSS"],
+    ), Lexicon.load(ROOT / "config" / "tech_lexicon.txt"))
+    provider = FakeProvider({"skill-placement": {"placements": [
+        {"source_id": f"db.{entra.id}", "category": "Identity & Access", "reason": "Identity work requested by the JD."},
+    ]}})
+    result = resolve_placements(master, matcher, CachedLLM(provider, None), store)
+    assert [s.name for s in result.skills] == ["Entra ID"]
+    assert result.skills[0].category == "Identity & Access"
+    assert result.placements[0].reason == "Identity work requested by the JD."
+    assert {g.term for g in result.gaps} == {"Kubernetes", "PCI DSS"}
+    assert all(skill.name != "Unproven Cloud" for skill in result.skills)

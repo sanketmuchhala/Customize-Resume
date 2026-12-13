@@ -1,1 +1,1 @@
-"""The tailoring pipeline: extract, match, missing skills, select, rewrite."""
+"""The tailoring pipeline: extract, match, place skills, select, rewrite."""

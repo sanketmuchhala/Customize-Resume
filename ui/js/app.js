@@ -67,7 +67,7 @@ export async function refreshStatus() {
 
 /** Stepper for a run: Fit, Review, Export. */
 export function stepper(runId, active) {
-  const steps = [["fit", "Fit and missing skills"], ["review", "Review bullets"], ["export", "Export"]];
+  const steps = [["fit", "Fit and gaps"], ["review", "Review bullets"], ["export", "Export"]];
   const at = steps.findIndex(s => s[0] === active);
   return h("nav.stepper", { "aria-label": "Steps" },
     steps.map(([key, label], i) => h("a", {

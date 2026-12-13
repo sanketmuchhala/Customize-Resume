@@ -76,7 +76,7 @@ export async function render(view) {
     errors);
 
   mount(view,
-    pageHead("New application", "Paste a job description. You will see how well your master resume fits and decide on any missing skills before anything is rewritten."),
+    pageHead("New application", "Paste a job description. The app scores the match, places proven skills automatically, and lists any gaps."),
     form);
   (saved.jd ? go : company).focus();
 }

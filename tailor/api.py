@@ -62,11 +62,6 @@ class NewRun(BaseModel):
     industry: str = Field(default="", max_length=40)
 
 
-class Decisions(BaseModel):
-    decisions: dict[str, Literal["pending", "approved", "rejected"]] = {}
-    categories: dict[str, str] = {}
-
-
 class BulletAction(BaseModel):
     action: Literal["accept", "revert", "edit"]
     text: str | None = Field(default=None, max_length=1000)
@@ -277,7 +272,8 @@ def create_app(settings: Settings | None = None,
     def new_run(body: NewRun):
         master = store.load_master()
         t = pipeline.analyze(master, body.jd, llm(), settings, company=body.company.strip(),
-                             role_title=body.role_title.strip(), industry=body.industry.strip())
+                             role_title=body.role_title.strip(), industry=body.industry.strip(),
+                             skill_store=skills)
         store.save_run(t, master, body.jd)
         return t
 
@@ -298,20 +294,10 @@ def create_app(settings: Settings | None = None,
         store.delete_run(run_id)
         return {"deleted": run_id}
 
-    @app.post("/api/runs/{run_id}/decisions")
-    def decisions(run_id: str, body: Decisions):
-        t, m, _ = load(run_id)
-        pipeline.decide(t, body.decisions, body.categories)
-        # Re-order now so the Fit screen can show where approved items will go.
-        matcher = Matcher.from_requirements(t.requirements, settings.lexicon())
-        select(m, matcher, t.missing_skills_review)
-        store.save_run(t)
-        return t
-
     @app.post("/api/runs/{run_id}/rewrite")
     def rewrite(run_id: str):
         t, m, _ = load(run_id)
-        pipeline.rewrite(t, m, llm(), settings)
+        pipeline.rewrite(t, m, llm(), settings, skill_store=skills)
         t.dropped_ids = []
         store.save_run(t)
         return t
@@ -332,7 +318,7 @@ def create_app(settings: Settings | None = None,
                 raise HTTPException(400, "Edited text is empty.")
             b = recheck_edit(b, body.text, approved, lexicon, rules)
         matcher = Matcher.from_requirements(t.requirements, lexicon)
-        ranked = select(m, matcher, t.missing_skills_review).ranked_terms
+        ranked = select(m, matcher, t.missing_skills_review, available_skills=t.database_skills).ranked_terms
         apply_bold([b], ranked, lexicon, rules)
         t.bullets[idx] = b
         store.save_run(t)

@@ -186,9 +186,10 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
     ctx["show"]["summary"] = summary is not None
 
     # Skills
-    skills_by_id = {s.source_id: s for s in master.skills}
+    all_skills = [*master.skills, *t.database_skills]
+    skills_by_id = {s.source_id: s for s in all_skills}
     order_in_cat: dict[str, list[str]] = {}
-    for s in master.skills:
+    for s in all_skills:
         order_in_cat.setdefault(s.category, []).append(s.source_id)
     lines = []
     for cat in t.skill_category_order:

@@ -37,7 +37,7 @@ def env(tmp_path):
         cache_dir=tmp_path / "data" / "cache",
         database_path=tmp_path / "data" / "tailor.db",
     )
-    provider = FakeProvider({"extract": extractor, "rewrite": rewriter})
+    provider = FakeProvider({"extract": extractor, "rewrite": rewriter, "skill-placement": {"placements": []}})
     app = create_app(settings, llm_factory=lambda s: CachedLLM(provider, s.cache_dir))
     return TestClient(app), provider, settings
 
@@ -127,20 +127,17 @@ def test_run_needs_a_master(env):
     assert r.status_code == 400
 
 
-def test_fit_decide_rewrite_review(env):
+def test_fit_automatic_placement_rewrite_review(env):
     client, _, _ = env
     setup_master(client)
     run = new_run(client)
     rid = run["run_id"]
     assert run["fit"]["score"] > 0
-    terms = {i["term"]: i for i in run["missing_skills_review"]}
-    assert terms["Kubernetes"]["decision"] == "pending"
-
-    r = client.post(f"/api/runs/{rid}/decisions", json={"decisions": {"Kubernetes": "approved",
-                                                                       "PCI DSS": "rejected"}})
-    items = {i["term"]: i for i in r.json()["missing_skills_review"]}
-    assert items["Kubernetes"]["decision"] == "approved" and items["Kubernetes"]["category"]
-    assert items["PCI DSS"]["decision"] == "rejected"
+    assert run["missing_skills_review"] == []
+    gaps = {i["term"]: i for i in run["gaps"]}
+    assert "Kubernetes" in gaps and "PCI DSS" in gaps
+    assert any(p["term"] == "Splunk" for p in run["skill_placements"])
+    assert client.post(f"/api/runs/{rid}/decisions", json={"decisions": {}}).status_code == 404
 
     t = client.post(f"/api/runs/{rid}/rewrite").json()
     changed = [b for b in t["bullets"] if b["status"] == "rewritten"]
@@ -207,7 +204,7 @@ def test_ui_is_served(env):
     r = client.get("/", follow_redirects=False)
     assert r.status_code in (302, 307) and r.headers["location"] == "/ui/"
     for path in ["/ui/", "/ui/css/app.css", "/ui/js/app.js", "/ui/js/dom.js"] + \
-            [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history")]:
+            [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history", "skills")]:
         assert client.get(path).status_code == 200, path
 
 

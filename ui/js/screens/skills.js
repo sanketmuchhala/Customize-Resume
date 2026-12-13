@@ -173,4 +173,9 @@ export async function render(view) {
     h("div.card.row", h("label", { style: { flex: 1 } }, "Search", query), h("label", "Category", category)),
     errors, formHost, discoveryHost, list);
   drawList();
+  const draft = sessionStorage.getItem("skillDraft");
+  if (draft) {
+    sessionStorage.removeItem("skillDraft");
+    openForm(JSON.parse(draft));
+  }
 }
