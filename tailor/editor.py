@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from tailor.config import Settings
 from tailor.db.versions import VersionStore
 from tailor.llm.base import CachedLLM
-from tailor.models import BulletStatus, Issue, MasterResume, Severity, TailoredBullet, TailoredResume
+from tailor.models import BulletStatus, Issue, MasterResume, TailoredBullet, TailoredResume
 from tailor.pipeline.rewrite import validate_rewrite
 from tailor.render.fit import export, export_basename
 from tailor.render.lines import LineMetricsError, measure_bullet
@@ -233,8 +233,9 @@ class VersionedEditor:
         master = MasterResume.model_validate(proposal.master)
         job = self.versions.database.sessions()
         try:
-            from tailor.db.database import JobRecord
             from sqlalchemy import select
+
+            from tailor.db.database import JobRecord
             job_record = job.scalar(select(JobRecord).where(JobRecord.id == proposal.job_id))
             run_id = job_record.run_id
         finally:

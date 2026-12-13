@@ -8,19 +8,19 @@ from __future__ import annotations
 
 import io
 import logging
-from contextlib import asynccontextmanager
 import re
 import shutil
 import zipfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Callable, Literal
 
-from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.types import Scope
 from pydantic import BaseModel, Field
+from starlette.types import Scope
 
 from tailor import ROOT
 from tailor.config import Settings, load_settings
@@ -30,8 +30,8 @@ from tailor.db.jobs import JobStore
 from tailor.db.skills import SkillInput, SkillStore, master_sources
 from tailor.db.versions import VersionStore
 from tailor.editor import EditError, EditOperation, VersionedEditor
-from tailor.jobs.worker import JobWorker
 from tailor.importer.docx_import import carry_ids, import_docx
+from tailor.jobs.worker import JobWorker
 from tailor.llm.base import CachedLLM, LLMError
 from tailor.models import MasterResume
 from tailor.pipeline import run as pipeline
@@ -41,8 +41,8 @@ from tailor.render.edit_map import pdf_edit_map
 from tailor.render.fit import export, export_basename
 from tailor.render.fonts import FontError
 from tailor.render.pdf import PdfError, page_image
-from tailor.template.build import TemplateError
 from tailor.store import Store, StoreError
+from tailor.template.build import TemplateError
 
 log = logging.getLogger("tailor")
 
@@ -457,7 +457,7 @@ def create_app(settings: Settings | None = None,
 
     @app.post("/api/jobs/{run_id}/export")
     def export_job(run_id: str):
-        record = jobs.get(run_id)
+        jobs.get(run_id)
         tailored, master, directory = load(run_id)
         base = export_basename(master, tailored)
         for old in list(directory.glob("*.docx")) + list(directory.glob("*.pdf")):

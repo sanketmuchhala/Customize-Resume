@@ -22,7 +22,8 @@ from tailor.models import (
     MissingSkill,
     TailoredResume,
 )
-from tailor.pipeline import extract, rewrite as rw
+from tailor.pipeline import extract
+from tailor.pipeline import rewrite as rw
 from tailor.pipeline.match import Matcher, fit
 from tailor.pipeline.missing import missing_skills
 from tailor.pipeline.select import orphan_issues, select

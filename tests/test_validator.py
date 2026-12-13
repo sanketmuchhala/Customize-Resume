@@ -275,7 +275,6 @@ def test_too_many_bold_terms_is_caught(lexicon):
 
 def test_source_metric_cannot_disappear(lexicon):
     from tailor.validate.facts import check_facts
-    from tailor.validate.lint import LintRules
 
     issues = check_facts(
         "Triaged 150+ weekly SIEM alerts in Splunk",

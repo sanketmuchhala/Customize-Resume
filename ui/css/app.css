@@ -228,7 +228,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   position: sticky; top: 61px; z-index: 4; padding: 12px 16px 14px; overflow: hidden; display: grid; gap: 10px;
   background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(8px);
 }
-.progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--surface-2); }
+.progress { height: 4px; margin: 6px 0 4px; border-radius: 999px; overflow: hidden; background: var(--surface-2); }
+/* The Review toolbar's bar sits flush on the toolbar's bottom edge. */
+.toolbar .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; margin: 0; border-radius: 0; }
 .progress-fill { height: 100%; width: 0; background: var(--ok); transition: width .25s ease; }
 @media (prefers-reduced-motion: reduce) { .progress-fill, .decision { transition: none; } }
 @media (max-width: 860px) { .toolbar { top: 55px; } }
@@ -269,6 +271,8 @@ details.audit[open] > summary { margin-bottom: 10px; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .checks li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .checks li:last-child { border-bottom: 0; }
+/* An item without an icon spans both columns instead of squeezing into the 20px icon column. */
+.checks li > :only-child { grid-column: 1 / -1; }
 .checks .ico { font-weight: 700; }
 .checks .ico.ok { color: var(--ok); }
 .checks .ico.bad { color: var(--bad); }
