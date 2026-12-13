@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -147,7 +148,9 @@ def measure_bullets(bullets: list[TailoredBullet], layout: LayoutTokens) -> None
 
 
 def _squash(text: str) -> str:
-    return re.sub(r"[\s•]+", "", text)
+    normalized = unicodedata.normalize("NFKC", text)
+    normalized = re.sub(r"[‐‑‒–—−]", "-", normalized)
+    return re.sub(r"[\s•]+", "", normalized)
 
 
 def _pdf_lines(pdf: Path) -> list[str]:

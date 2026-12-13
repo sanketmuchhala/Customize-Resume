@@ -25,6 +25,8 @@ from tailor.render.fonts import check_fonts, docx_fonts
 from tailor.render.lines import audit_pdf_lines, measure_bullets
 from tailor.render.pdf import PdfError, clean_pdf_metadata, docx_to_pdf_many, page_count
 from tailor.template.build import TemplateError, ensure_template
+from tailor.validate.bold import check_bold
+from tailor.validate.lint import lint_bullet, lint_variety
 
 
 def export_basename(master: MasterResume, t: TailoredResume) -> str:
@@ -133,7 +135,7 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     report = t.audit_report
     report.checks = [c for c in report.checks if not c.check.startswith(
         ("docx_", "pdf_", "page_", "layout_", "header_", "fonts_", "one_line", "role_bullet",
-         "no_empty", "no_em", "headings_"))]
+         "writing_", "bold_database", "no_empty", "no_em", "headings_"))]
     base = list(t.dropped_ids)  # anything dropped by hand stays dropped
     res = ExportResult(docx=docx_path, pdf=None, pages=None)
     sequence = drop_sequence(t, master, settings)
@@ -208,6 +210,25 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     audit_docx(docx_path, t.layout, title, report, template=template.template)
     audit_content(docx_path, report)
 
+    removed = set(t.policy_dropped_ids) | set(t.dropped_ids)
+    live = [b for b in t.bullets if b.parent_id != "summary" and b.source_id not in removed]
+    rules = settings.lint_rules()
+    writing = [issue for b in live for issue in lint_bullet(b.final_text, rules, b.source_id)]
+    groups = {}
+    for bullet in live:
+        groups.setdefault(bullet.parent_id, []).append((bullet.source_id, bullet.final_text))
+    writing.extend(lint_variety(groups, rules))
+    report.add("writing_quality", not writing,
+               "; ".join(issue.message for issue in writing) or
+               "Strong openings, unique role verbs, varied sentence shapes, and clean wording")
+    allowed_skills = t.database_skills or master.skills
+    allowed = [name for skill in allowed_skills for name in [skill.name, *skill.aliases]]
+    bold_issues = [issue for b in live for issue in check_bold(
+        b.final_text, b.bold_terms, allowed, rules.max_bold_per_bullet, settings.lexicon(), b.source_id)]
+    report.add("bold_database_only", not bold_issues,
+               "; ".join(issue.message for issue in bold_issues) or
+               "Bold terms come from the eligible Skills database and are capped at two per bullet")
+
     if soffice and pdf is not None:
         res.pdf, res.pages = final_pdf, pages
         meta = clean_pdf_metadata(final_pdf, title)
@@ -228,7 +249,6 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
         report.add("pdf_created", False, "No PDF was made: LibreOffice was not found."
                    if make_pdf else "No PDF was requested.")
         report.add("one_line_bullets", False, "A rendered PDF is required to verify one-line bullets.")
-    removed = set(t.policy_dropped_ids) | set(t.dropped_ids)
     if res.pdf is None:
         measure_bullets([b for b in t.bullets if b.parent_id != "summary" and b.source_id not in removed], t.layout)
     role_problems = []
