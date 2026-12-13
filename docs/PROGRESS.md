@@ -141,20 +141,20 @@ Phase record: complete on `feature/v2-phase-07` and merged into `feature/v2`. Fe
 
 ## Phase 8: Collaborative export editor
 
-- [ ] Define allowlisted structured edit operations for chat requests.
-- [ ] Add a real DOCX/PDF preview beside a chat panel.
-- [ ] Return structured operations and a readable diff without applying them immediately.
-- [ ] Apply only after explicit user approval.
-- [ ] Refresh the real rendered preview after each applied change.
-- [ ] Add clickable bullet and skill-line editing through PDF coordinate mapping.
-- [ ] Run fact, writing, one-line, role-budget, and one-page validation on every edit.
-- [ ] Reject invalid edits with an explanation and offer the closest valid alternative.
-- [ ] Persist versions, undo/redo, and named snapshots per job.
-- [ ] Export DOCX and PDF from any saved version.
-- [ ] Test operation allowlisting, diff approval, invalid edits, undo/redo, snapshots, and version export.
+- [x] Define allowlisted structured edit operations for chat requests.
+- [x] Add a real DOCX/PDF preview beside a chat panel.
+- [x] Return structured operations and a readable diff without applying them immediately.
+- [x] Apply only after explicit user approval.
+- [x] Refresh the real rendered preview after each applied change.
+- [x] Add clickable bullet and skill-line editing through PDF coordinate mapping.
+- [x] Run fact, writing, one-line, role-budget, and one-page validation on every edit.
+- [x] Reject invalid edits with an explanation and offer the closest valid alternative.
+- [x] Persist versions, undo/redo, and named snapshots per job.
+- [x] Export DOCX and PDF from any saved version.
+- [x] Test operation allowlisting, diff approval, invalid edits, undo/redo, snapshots, and version export.
 - [ ] Run the full test suite and merge `feature/v2-phase-08` into `feature/v2`.
 
-Phase record: not started.
+Phase record: implementation complete on `feature/v2-phase-08`. Four allowlisted operations cover master-backed bullet replacement, grounded rewrite, within-category skill reorder, and exact skill-line membership. Chat returns a proposal and word diff without changing current JSON. Proposals render the real PDF and pass all checks before Apply; invalid proposals offer a validated original-version alternative. Applied changes export both version-specific and current files. Version records support undo/redo, named snapshots, and independent downloads. Manual Review edits now use the same hard validator instead of saving warnings. PDF coordinates provide clickable hotspots with editor forms as fallback. Tests: `162 passed, 1 skipped`. Merge pending.
 
 ## Phase 9: Content quality review
 
@@ -195,6 +195,7 @@ Phase record: not started.
 | Phase 5 | `feature/v2-phase-05` merged | 148 passed, 1 skipped | `4a96c1a` and phase merge |
 | Phase 6 | `feature/v2-phase-06` merged | 151 passed, 1 skipped | `c61a61f` and phase merge |
 | Phase 7 | `feature/v2-phase-07` merged | 157 passed, 1 skipped | `07bf528` and phase merge |
+| Phase 8 | `feature/v2-phase-08` implementation | 162 passed, 1 skipped | Pending |
 
 ## Open issues
 

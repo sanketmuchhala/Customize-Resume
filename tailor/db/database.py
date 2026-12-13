@@ -74,6 +74,7 @@ class JobRecord(Base):
     flags: Mapped[list] = mapped_column(JSON, default=list)
     progress: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str] = mapped_column(Text, default="")
+    current_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
@@ -94,6 +95,33 @@ class JobQueueRecord(Base):
     job: Mapped[JobRecord] = relationship(back_populates="queue", lazy="selectin")
 
 
+class ResumeVersionRecord(Base):
+    __tablename__ = "resume_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    tailored: Mapped[dict] = mapped_column(JSON)
+    master: Mapped[dict] = mapped_column(JSON)
+    operations: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class EditProposalRecord(Base):
+    __tablename__ = "edit_proposals"
+
+    token: Mapped[str] = mapped_column(String(40), primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    operations: Mapped[list] = mapped_column(JSON)
+    candidate: Mapped[dict] = mapped_column(JSON)
+    master: Mapped[dict] = mapped_column(JSON)
+    directory: Mapped[str] = mapped_column(String(1000))
+    valid: Mapped[bool] = mapped_column(default=False)
+    issues: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class SchemaVersionRecord(Base):
     __tablename__ = "schema_version"
 
@@ -101,7 +129,7 @@ class SchemaVersionRecord(Base):
     version: Mapped[int] = mapped_column(Integer)
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class Database:
@@ -125,6 +153,7 @@ class Database:
             "url": "VARCHAR(2000)", "raw_jd": "TEXT", "location": "VARCHAR(100)",
             "platform": "VARCHAR(40)", "score": "FLOAT", "flags": "JSON",
             "progress": "INTEGER", "error": "TEXT", "updated_at": "DATETIME",
+            "current_version": "INTEGER",
         }
         with self.engine.begin() as connection:
             existing = {row[1] for row in connection.execute(text("PRAGMA table_info(jobs)"))}
@@ -133,7 +162,7 @@ class Database:
                     connection.execute(text(f"ALTER TABLE jobs ADD COLUMN {name} {kind}"))
             defaults = {
                 "url": "''", "raw_jd": "''", "location": "''", "platform": "'paste'",
-                "flags": "'[]'", "progress": "0", "error": "''",
+                "flags": "'[]'", "progress": "0", "error": "''", "current_version": "1",
             }
             for name, value in defaults.items():
                 connection.execute(text(f"UPDATE jobs SET {name} = {value} WHERE {name} IS NULL"))

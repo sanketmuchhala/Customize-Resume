@@ -146,9 +146,9 @@ def test_fit_automatic_placement_rewrite_review(env):
 
     target = changed[0]["source_id"]
     edit = client.patch(f"/api/runs/{rid}/bullets/{target}",
-                        json={"action": "edit", "text": "Automated a daily report for 12 teams with Python"}).json()
-    assert edit["status"] == "edited"
-    assert any(i["code"] == "new_number" and i["severity"] == "warning" for i in edit["issues"])
+                        json={"action": "edit", "text": "Automated a daily report for 12 teams with Python"})
+    assert edit.status_code == 400
+    assert "validation rule" in edit.json()["detail"]["message"]
 
     back = client.patch(f"/api/runs/{rid}/bullets/{target}", json={"action": "revert"}).json()
     assert back["status"] == "original" and back["final_text"] == back["original_text"]
@@ -322,3 +322,30 @@ def test_batch_dashboard_export_and_zip(env):
         names = bundle.namelist()
     assert "Alex_Rivera_Resume_Acme_SOC_Analyst.pdf" in names
     assert "Alex_Rivera_Resume_Acme_SOC_Analyst.docx" in names
+
+
+
+@pytest.mark.libreoffice
+def test_versions_undo_redo_snapshot_and_version_export(env):
+    client, _, _ = env
+    setup_master(client)
+    rid = new_run(client)["run_id"]
+    client.post(f"/api/runs/{rid}/rewrite")
+    target = client.get(f"/api/runs/{rid}").json()["run"]["bullets"][0]
+    proposal = client.post(f"/api/runs/{rid}/operations", json=[
+        {"op": "rewrite_bullet", "source_id": target["source_id"], "text": target["original_text"]},
+    ])
+    assert proposal.status_code == 200, proposal.text
+    token = proposal.json()["token"]
+    applied = client.post(f"/api/proposals/{token}/apply")
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["version"] == 2
+    assert client.post(f"/api/jobs/{rid}/undo").status_code == 200
+    assert client.post(f"/api/jobs/{rid}/redo").status_code == 200
+    snapshot = client.post(f"/api/jobs/{rid}/versions", json={"name": "Ready for application"})
+    assert snapshot.status_code == 200
+    version = snapshot.json()["version"]
+    exported = client.post(f"/api/jobs/{rid}/versions/{version}/export")
+    assert exported.status_code == 200, exported.text
+    assert client.get(f"/api/jobs/{rid}/versions/{version}/files/pdf").status_code == 200
+    assert client.get(f"/api/runs/{rid}/edit-map").status_code == 200

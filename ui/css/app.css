@@ -369,3 +369,14 @@ table.runs td:first-child a:hover { text-decoration: underline; }
 .preview-pages { display: grid; gap: 14px; align-content: start; }
 .preview-pages img { width: 100%; height: auto; background: #fff; border-radius: var(--radius-sm); box-shadow: var(--shadow); border: 1px solid var(--line, rgba(0,0,0,.12)); }
 
+
+
+.preview-page { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.edit-page { position: relative; margin-bottom: 14px; }
+.edit-hotspot {
+  position: absolute; padding: 0; border: 1px solid transparent; border-radius: 2px;
+  background: transparent; cursor: text; z-index: 2;
+}
+.edit-hotspot:hover, .edit-hotspot:focus-visible {
+  background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); outline: none;
+}
