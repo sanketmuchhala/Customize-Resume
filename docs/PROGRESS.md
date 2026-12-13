@@ -166,9 +166,9 @@ Phase record: complete on `feature/v2-phase-08` and merged into `feature/v2`. Fo
 - [x] Run all three samples through the complete pipeline with real rendering.
 - [x] Rasterize and inspect every final page, critique it from a technical recruiter's 30-second scan, improve weak output, and repeat.
 - [x] Write `docs/quality-review.md` with findings and sanitized final images; keep actual-resume renders ignored.
-- [ ] Run the full test suite and merge `feature/v2-phase-09` into `feature/v2`.
+- [x] Run the full test suite and merge `feature/v2-phase-09` into `feature/v2`.
 
-Phase record: complete on `feature/v2-phase-09`. Export now checks strong openings, verb variety, sentence patterns, and database-only bolding on every live bullet. Fact validation rejects dropped source metrics and source tools, not only invented additions. Three model-backed sanitized samples produced one-page outputs and inspected PNGs. First-pass Unicode hyphen mapping and awkward IT wording were corrected, then GRC and IT passed on rerun. `docs/quality-review.md` records scores, specific strengths, evidence gaps, corrections, and final images. Tests: `164 passed, 1 skipped`. Merge pending.
+Phase record: complete on `feature/v2-phase-09` and merged into `feature/v2`. Export now checks strong openings, verb variety, sentence patterns, and database-only bolding on every live bullet. Fact validation rejects dropped source metrics and source tools, not only invented additions. Three model-backed sanitized samples produced one-page outputs and inspected PNGs. First-pass Unicode hyphen mapping and awkward IT wording were corrected, then GRC and IT passed on rerun. `docs/quality-review.md` records scores, specific strengths, evidence gaps, corrections, and final images. Tests: `164 passed, 1 skipped`.
 
 ## Phase 10: Documentation and final validation
 
@@ -196,7 +196,7 @@ Phase record: not started.
 | Phase 6 | `feature/v2-phase-06` merged | 151 passed, 1 skipped | `c61a61f` and phase merge |
 | Phase 7 | `feature/v2-phase-07` merged | 157 passed, 1 skipped | `07bf528` and phase merge |
 | Phase 8 | `feature/v2-phase-08` merged | 162 passed, 1 skipped | `555ad73` and phase merge |
-| Phase 9 | `feature/v2-phase-09` implementation | 164 passed, 1 skipped | Pending |
+| Phase 9 | `feature/v2-phase-09` merged | 164 passed, 1 skipped | `bb00f4e` and phase merge |
 
 ## Open issues
 
