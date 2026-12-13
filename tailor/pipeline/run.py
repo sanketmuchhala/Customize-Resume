@@ -139,7 +139,8 @@ def measure_lines(t: TailoredResume, fitter) -> None:
     from tailor.render.linefit import kind_for
 
     for b in t.bullets:
-        if b.parent_id == "summary" or b.parent_id.startswith("edu."):
+        if not fitter.applies(b.parent_id):
+            b.lines = b.last_line = None
             continue
         fit = fitter.measure(b.final_text, kind_for(b.parent_id), b.bold_terms)
         b.lines, b.last_line = fit.lines, fit.last_fill

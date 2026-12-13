@@ -168,5 +168,17 @@
   - Consider lowering the OpenAI client's built-in retries, or `timeout_seconds`. A single call can take about 9 minutes today.
 - Tests: 155 passed; ruff clean.
 
+### Follow-up after Phase 3
+- Real-resume run of the Phase 2 line rules (SOC sample, run 20261212-233629-163247):
+  - 22 of 25 bullets met the 1-or-2-line rule; 18 rewritten, 7 needed a retry, 3 kept their original text.
+  - 2.00 pages max, 1.77 pages filled; budget 5/4/3.
+  - Flagged: python-developer.b5 and reconpy.b1.
+  - The Cyberbit labs line was a false flag: it is an inline project (bold label and text in one paragraph), not a bullet.
+- Fixes:
+  - Inline project lines and the summary are exempt from bullet line rules (`LineFitter.applies`).
+  - OpenRouter: the client's hidden retries are off (`max_retries=0`), so one call can no longer stretch to about 9 minutes.
+  - An empty reply gets one more try, and 5xx errors are retried twice in our own loop.
+- Tests: 156 passed; ruff clean.
+
 ## Next step
-Start Phase 4 (Skills database). Nothing for it is written yet.
+Phase 4 (Skills database).

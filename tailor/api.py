@@ -291,7 +291,7 @@ def create_app(settings: Settings | None = None,
         ranked = select(m, matcher, t.missing_skills_review, settings.budget).ranked_terms
         apply_bold([b], ranked, lexicon, rules)
         fitter = settings.line_fitter(m)
-        if fitter is not None and b.parent_id != "summary" and not b.parent_id.startswith("edu."):
+        if fitter is not None and fitter.applies(b.parent_id):
             kind = kind_for(b.parent_id)
             fit = fitter.measure(b.final_text, kind, b.bold_terms)
             b.lines, b.last_line = fit.lines, fit.last_fill

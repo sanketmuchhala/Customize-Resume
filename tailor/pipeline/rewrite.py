@@ -111,7 +111,7 @@ def rewrite_bullets(
     by_id = {b.source_id: b for b in targets}
 
     def line_issues(sid: str, text: str) -> list[Issue]:
-        if fitter is None:
+        if fitter is None or not fitter.applies(by_id[sid].parent_id):
             return []
         bold = choose_bold(text, bold_terms, max_bold, lexicon)
         return fitter.issues(text, kind_for(by_id[sid].parent_id), sid, bold)

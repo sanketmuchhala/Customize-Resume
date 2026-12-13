@@ -168,3 +168,11 @@ def test_predicted_breaks_match_libreoffice(tmp_path, master, fitter):
     assert cal.rows and cal.matched == len(cal.rows), [(r.source_id, r.predicted.lines, r.actual_lines)
                                                         for r in cal.rows]
     assert cal.pillow_max_diff_pt is not None and cal.pillow_max_diff_pt < 1.0
+
+
+def test_inline_project_line_is_not_held_to_bullet_rules(master, fitter):
+    inline = [p.source_id for p in master.projects if p.inline]
+    assert inline, "the synthetic resume has an inline labs line"
+    assert not fitter.applies(inline[0])
+    assert fitter.applies(master.roles[0].source_id)
+    assert not fitter.applies("summary")

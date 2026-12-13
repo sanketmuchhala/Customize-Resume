@@ -201,10 +201,17 @@ _SPACE_RE = re.compile(r"\S+")
 
 
 class LineFitter:
-    def __init__(self, kinds: dict[str, KindMetrics], min_last_line: float = 0.40, max_lines: int = 2):
+    def __init__(self, kinds: dict[str, KindMetrics], min_last_line: float = 0.40, max_lines: int = 2,
+                 skip_parents: frozenset[str] = frozenset()):
         self.kinds = kinds
         self.min_last_line = min_last_line
         self.max_lines = max_lines
+        # Items whose text is not a bullet paragraph (an inline project: bold label and
+        # one line of text share a paragraph). The bullet rules do not apply to them.
+        self.skip_parents = skip_parents
+
+    def applies(self, parent_id: str) -> bool:
+        return not (parent_id == "summary" or parent_id.startswith("edu.") or parent_id in self.skip_parents)
 
     @classmethod
     def from_master(cls, master: MasterResume, docx: Path | None = None, *,
@@ -230,7 +237,8 @@ class LineFitter:
             )
         if not kinds:
             raise FontFileError("The master has no bullet paragraphs to measure.")
-        return cls(kinds, min_last_line)
+        return cls(kinds, min_last_line,
+                   skip_parents=frozenset(p.source_id for p in master.projects if p.inline))
 
     def metrics(self, kind: str) -> KindMetrics:
         return self.kinds.get(kind) or next(iter(self.kinds.values()))
