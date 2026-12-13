@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, create_engine, event, select
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, create_engine, event, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 
@@ -64,9 +64,34 @@ class JobRecord(Base):
     run_id: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     company: Mapped[str] = mapped_column(String(120), default="")
     role_title: Mapped[str] = mapped_column(String(120), default="")
-    requirements: Mapped[dict] = mapped_column(JSON)
+    requirements: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(30), default="fetched")
+    url: Mapped[str] = mapped_column(String(2000), default="")
+    raw_jd: Mapped[str] = mapped_column(Text, default="")
+    location: Mapped[str] = mapped_column(String(100), default="")
+    platform: Mapped[str] = mapped_column(String(40), default="paste")
+    score: Mapped[float | None] = mapped_column(nullable=True)
+    flags: Mapped[list] = mapped_column(JSON, default=list)
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    queue: Mapped["JobQueueRecord | None"] = relationship(back_populates="job", uselist=False,
+                                                          cascade="all, delete-orphan", lazy="selectin")
+
+
+class JobQueueRecord(Base):
+    __tablename__ = "job_queue"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    owner: Mapped[str] = mapped_column(String(100), default="")
+    lease_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    job: Mapped[JobRecord] = relationship(back_populates="queue", lazy="selectin")
 
 
 class SchemaVersionRecord(Base):
@@ -76,7 +101,7 @@ class SchemaVersionRecord(Base):
     version: Mapped[int] = mapped_column(Integer)
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class Database:
@@ -87,12 +112,31 @@ class Database:
         event.listen(self.engine, "connect", self._foreign_keys)
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
         Base.metadata.create_all(self.engine)
+        self._migrate_jobs()
         with self.session() as session:
             version = session.get(SchemaVersionRecord, 1)
             if version is None:
                 session.add(SchemaVersionRecord(id=1, version=SCHEMA_VERSION))
             elif version.version < SCHEMA_VERSION:
                 version.version = SCHEMA_VERSION
+
+    def _migrate_jobs(self) -> None:
+        expected = {
+            "url": "VARCHAR(2000)", "raw_jd": "TEXT", "location": "VARCHAR(100)",
+            "platform": "VARCHAR(40)", "score": "FLOAT", "flags": "JSON",
+            "progress": "INTEGER", "error": "TEXT", "updated_at": "DATETIME",
+        }
+        with self.engine.begin() as connection:
+            existing = {row[1] for row in connection.execute(text("PRAGMA table_info(jobs)"))}
+            for name, kind in expected.items():
+                if name not in existing:
+                    connection.execute(text(f"ALTER TABLE jobs ADD COLUMN {name} {kind}"))
+            defaults = {
+                "url": "''", "raw_jd": "''", "location": "''", "platform": "'paste'",
+                "flags": "'[]'", "progress": "0", "error": "''",
+            }
+            for name, value in defaults.items():
+                connection.execute(text(f"UPDATE jobs SET {name} = {value} WHERE {name} IS NULL"))
 
     @staticmethod
     def _foreign_keys(dbapi_connection, _) -> None:

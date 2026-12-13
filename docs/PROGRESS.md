@@ -124,20 +124,20 @@ Phase record: complete on `feature/v2-phase-06` and merged into `feature/v2`. Ex
 
 ## Phase 7: Job URLs and batch mode
 
-- [ ] Accept multiple URLs and pasted text on New application.
-- [ ] Fetch public pages safely with size, timeout, redirect, and private-network protections.
-- [ ] Extract title, company, location, requirements, and responsibilities.
-- [ ] Support Greenhouse, Lever, Workday, Ashby, iCIMS, JSON-LD, and generic career pages.
-- [ ] Use Playwright only for JavaScript-dependent pages and mark blocked/login pages `needs paste`.
-- [ ] Keep raw fetched and pasted content isolated to extraction; only validated structured requirements reach rewriting.
-- [ ] Add a durable SQLite background queue with progress and restart recovery.
-- [ ] Build a jobs dashboard with company, title, score, flags, status, sorting, and filtering.
-- [ ] Keep tailored content, history, and versions per job in the database.
-- [ ] Export individual DOCX/PDF files and a clearly named ZIP for a batch.
-- [ ] Test adapters with local fixtures, blocked pages, queue recovery, batch isolation, and ZIP names.
+- [x] Accept multiple URLs and pasted text on New application.
+- [x] Fetch public pages safely with size, timeout, redirect, and private-network protections.
+- [x] Extract title, company, location, requirements, and responsibilities.
+- [x] Support Greenhouse, Lever, Workday, Ashby, iCIMS, JSON-LD, and generic career pages.
+- [x] Use Playwright only for JavaScript-dependent pages and mark blocked/login pages `needs paste`.
+- [x] Keep raw fetched and pasted content isolated to extraction; only validated structured requirements reach rewriting.
+- [x] Add a durable SQLite background queue with progress and restart recovery.
+- [x] Build a jobs dashboard with company, title, score, flags, status, sorting, and filtering.
+- [x] Keep tailored content, history, and per-job JSON runs linked to database records; collaborative versions arrive in Phase 8.
+- [x] Export individual DOCX/PDF files and a clearly named ZIP for a batch.
+- [x] Test adapters with local fixtures, blocked pages, queue recovery, batch isolation, and ZIP names.
 - [ ] Run the full test suite and merge `feature/v2-phase-07` into `feature/v2`.
 
-Phase record: not started.
+Phase record: implementation complete on `feature/v2-phase-07`. Fetching uses validated public HTTP(S), manual redirect limits, 2 MB caps, timeouts, JSON-LD and HTML extraction, host recognition for all requested platforms, and Playwright only for JavaScript markers. Blocked/login pages become needs_paste without bypass attempts. Durable jobs and queue leases have stale-owner recovery. Worker run IDs are assigned before analysis so every job keeps its own JSON history and score. Dashboard supports filters, sorting, paste recovery, review, export, and ZIP. Export names now include company and role. Chromium setup is in `run.sh`; startup/shutdown uses FastAPI lifespan. Tests cover Greenhouse JSON-LD, JavaScript fallback, blocked/private URLs, lease recovery, job isolation, paste recovery, review, exports, and ZIP filenames. Tests: `157 passed, 1 skipped`. Merge pending.
 
 ## Phase 8: Collaborative export editor
 
@@ -194,6 +194,7 @@ Phase record: not started.
 | Phase 4 | `feature/v2-phase-04` merged | 147 passed, 1 skipped | `a1643a6` and phase merge |
 | Phase 5 | `feature/v2-phase-05` merged | 148 passed, 1 skipped | `4a96c1a` and phase merge |
 | Phase 6 | `feature/v2-phase-06` merged | 151 passed, 1 skipped | `c61a61f` and phase merge |
+| Phase 7 | `feature/v2-phase-07` implementation | 157 passed, 1 skipped | Pending |
 
 ## Open issues
 

@@ -36,6 +36,7 @@ def env(tmp_path):
         runs_dir=tmp_path / "data" / "runs",
         cache_dir=tmp_path / "data" / "cache",
         database_path=tmp_path / "data" / "tailor.db",
+        worker_enabled=False,
     )
     provider = FakeProvider({"extract": extractor, "rewrite": rewriter, "skill-placement": {"placements": []}})
     app = create_app(settings, llm_factory=lambda s: CachedLLM(provider, s.cache_dir))
@@ -186,7 +187,7 @@ def test_export_and_downloads(env):
     client.post(f"/api/runs/{rid}/rewrite")
     r = client.post(f"/api/runs/{rid}/export").json()
     assert r["pages"] == 1
-    assert set(r["files"]) == {"Alex_Rivera_Resume_Acme_Pay.docx", "Alex_Rivera_Resume_Acme_Pay.pdf"}
+    assert set(r["files"]) == {"Alex_Rivera_Resume_Acme_Pay_SOC_Analyst.docx", "Alex_Rivera_Resume_Acme_Pay_SOC_Analyst.pdf"}
     failed = [c for c in r["run"]["audit_report"]["checks"] if not c["passed"]]
     assert not failed, failed
     pdf = client.get(f"/api/runs/{rid}/files/pdf?inline=true")
@@ -204,7 +205,7 @@ def test_ui_is_served(env):
     r = client.get("/", follow_redirects=False)
     assert r.status_code in (302, 307) and r.headers["location"] == "/ui/"
     for path in ["/ui/", "/ui/css/app.css", "/ui/js/app.js", "/ui/js/dom.js"] + \
-            [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history", "skills")]:
+            [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history", "skills", "jobs")]:
         assert client.get(path).status_code == 200, path
 
 
@@ -278,3 +279,46 @@ def test_preview_shows_pages_of_the_exported_pdf(env):
     assert img.status_code == 200 and img.content[:8] == b"\x89PNG\r\n\x1a\n"
     missing = client.get(f"/api/runs/{rid}/preview/9.png")
     assert missing.status_code == 404 and "no page 9" in missing.json()["detail"]
+
+
+
+def test_batch_needs_paste_and_recovery(env):
+    from tailor.jobs.fetch import NeedsPaste
+
+    client, _, _ = env
+    setup_master(client)
+    client.app.state.job_worker.fetcher = lambda url: (_ for _ in ()).throw(NeedsPaste("Login required"))
+    created = client.post("/api/jobs", json={"urls": ["https://linkedin.com/jobs/1"]}).json()
+    run_id = created[0]["run_id"]
+    client.app.state.job_worker.drain()
+    assert client.get(f"/api/jobs/{run_id}").json()["status"] == "needs_paste"
+    client.post(f"/api/jobs/{run_id}/paste", json={"jd": CLEAN_JD})
+    client.app.state.job_worker.drain()
+    assert client.get(f"/api/jobs/{run_id}").json()["status"] == "tailored"
+
+
+@pytest.mark.libreoffice
+def test_batch_dashboard_export_and_zip(env):
+    client, _, _ = env
+    setup_master(client)
+    records = []
+    for company, role in (("Acme", "SOC Analyst"), ("Beta", "Security Intern")):
+        response = client.post("/api/jobs", json={"jd": CLEAN_JD, "company": company, "role_title": role})
+        assert response.status_code == 200, response.text
+        records.extend(response.json())
+    assert client.app.state.job_worker.drain() == 2
+    dashboard = client.get("/api/jobs").json()
+    assert {r["status"] for r in dashboard} == {"tailored"}
+    first = records[0]["run_id"]
+    assert client.post(f"/api/jobs/{first}/reviewed").json()["status"] == "reviewed"
+    exported = client.post(f"/api/jobs/{first}/export")
+    assert exported.status_code == 200, exported.text
+    assert client.get(f"/api/jobs/{first}").json()["status"] == "exported"
+    archive = client.get("/api/jobs/export.zip")
+    assert archive.status_code == 200 and archive.content[:2] == b"PK"
+    import io
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+        names = bundle.namelist()
+    assert "Alex_Rivera_Resume_Acme_SOC_Analyst.pdf" in names
+    assert "Alex_Rivera_Resume_Acme_SOC_Analyst.docx" in names

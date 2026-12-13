@@ -164,7 +164,8 @@ export async function render(view, runId) {
   const warnings = run.bullets.filter(b => b.issues.length).length;
   const failed = run.audit_report.checks.filter(c => !c.passed);
 
-  const acceptAll = h("button.ghost.small", { type: "button", onclick: () => {
+  const acceptAll = h("button.ghost.small", { type: "button", onclick: async () => {
+    await api(`/api/jobs/${runId}/reviewed`, { method: "POST" });
     for (const b of run.bullets) seen.add(b.source_id);
     localStorage.setItem(seenKey, JSON.stringify([...seen]));
     updateProgress();
