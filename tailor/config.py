@@ -50,6 +50,7 @@ class Settings:
     export_title: str
     config_dir: Path
     role_policies: tuple[RolePolicy, ...] = ()
+    database_path: Path | None = None
 
     @property
     def api_key(self) -> str | None:
@@ -123,4 +124,5 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         ) for p in render.get("role_policies", [])),
         export_title=export.get("title", "{name} Resume"),
         config_dir=config_dir,
+        database_path=root / paths["database"] if paths.get("database") else None,
     )

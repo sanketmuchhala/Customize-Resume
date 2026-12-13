@@ -35,6 +35,7 @@ def env(tmp_path):
         master_json=tmp_path / "data" / "master" / "master_resume.json",
         runs_dir=tmp_path / "data" / "runs",
         cache_dir=tmp_path / "data" / "cache",
+        database_path=tmp_path / "data" / "tailor.db",
     )
     provider = FakeProvider({"extract": extractor, "rewrite": rewriter})
     app = create_app(settings, llm_factory=lambda s: CachedLLM(provider, s.cache_dir))
@@ -98,6 +99,26 @@ def test_master_with_duplicate_ids_is_rejected(env):
     m["roles"][0]["bullets"][1]["source_id"] = m["roles"][0]["bullets"][0]["source_id"]
     r = client.put("/api/master", json=m)
     assert r.status_code == 400 and "Duplicate" in r.json()["detail"]
+
+
+def test_skills_api_crud_and_alias_search(env):
+    client, _, _ = env
+    setup_master(client)
+    listed = client.get("/api/skills").json()
+    assert listed["skills"] and listed["categories"]
+    source_id = next(iter(listed["sources"]))
+    created = client.post("/api/skills", json={
+        "name": "Entra ID", "canonical_name": "Microsoft Entra ID", "aliases": ["Azure AD"],
+        "category": "Identity", "evidence": [{"source_id": source_id, "context": "job"}],
+    })
+    assert created.status_code == 200, created.text
+    skill_id = created.json()["id"]
+    assert client.get("/api/skills?q=Azure%20AD").json()["skills"][0]["id"] == skill_id
+    payload = created.json()
+    payload["proficiency"] = "working"
+    assert client.put(f"/api/skills/{skill_id}", json=payload).json()["proficiency"] == "working"
+    assert client.delete(f"/api/skills/{skill_id}").status_code == 200
+    assert client.get("/api/skills?q=Azure%20AD").json()["skills"] == []
 
 
 def test_run_needs_a_master(env):

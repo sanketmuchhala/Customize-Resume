@@ -5,6 +5,7 @@ master_docx = "data/master/Sanket_Muchhala_Resume.docx"
 master_json = "data/master/master_resume.json"
 runs_dir = "data/runs"
 cache_dir = "data/cache"
+database = "data/tailor.db"
 
 [llm]
 provider = "openrouter"
