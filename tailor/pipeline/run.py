@@ -1,7 +1,7 @@
 """Runs the pipeline steps in order and builds the TailoredResume.
 
 analyze()  JD -> requirements, fit, placed skills and gaps, first ordering
-place()    place skills again from the Skills database (after you add or prove one)
+place()    place skills from the Skills database and score the match (again after any change)
 rewrite()  place, reorder, rephrase bullets, validate, bold
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from tailor.config import Settings
@@ -23,7 +24,9 @@ from tailor.pipeline import extract
 from tailor.pipeline import rewrite as rw
 from tailor.pipeline.match import Matcher, fit
 from tailor.pipeline.placement import KnownSkill, place_skills
+from tailor.pipeline.score import score_match
 from tailor.pipeline.select import orphan_issues, select
+from tailor.profile import Profile
 
 
 def master_hash(master: MasterResume) -> str:
@@ -32,7 +35,7 @@ def master_hash(master: MasterResume) -> str:
 
 def _apply_selection(t: TailoredResume, master: MasterResume, matcher: Matcher,
                      settings: Settings) -> list[str]:
-    sel = select(master, matcher, t.placed_skills, settings.budget)
+    sel = select(master, matcher, t.placed_skills, settings.budget, settings.scoring)
     t.optional_ids = sel.optional_ids
     t.role_ids, t.project_ids = sel.role_ids, sel.project_ids
     t.education_ids, t.certification_ids = sel.education_ids, sel.certification_ids
@@ -47,13 +50,13 @@ class JDError(ValueError):
 
 def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *,
             company: str = "", role_title: str = "", industry: str = "",
-            known: list[KnownSkill] | tuple[KnownSkill, ...] = ()) -> TailoredResume:
+            ctx: Context | None = None) -> TailoredResume:
     req, hidden_chars = extract.extract_requirements(llm, jd)
     if not req.all_terms():
         raise JDError("No skills, tools, certifications or keywords were found in that text, so there is "
                       "nothing to tailor to. Check that you pasted the whole job posting, not just a link "
                       "or the company blurb.")
-    matcher = Matcher.from_requirements(req, settings.lexicon())
+    matcher = Matcher.from_requirements(req, settings.lexicon(), settings.scoring.preferred_factor)
     fit_result = fit(master, matcher)
     chosen_industry = industry or req.industry
 
@@ -70,17 +73,30 @@ def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *
     t.audit_report.add("jd_hidden_text_removed", True,
                        f"{hidden_chars} characters of hidden markup removed" if hidden_chars else "none found")
     t.audit_report.add("jd_isolated", True, "The JD was sent only to the extraction step.")
-    place(t, master, settings, known)
+    place(t, master, settings, ctx)
     _apply_selection(t, master, matcher, settings)
     return t
 
 
-def place(t: TailoredResume, master: MasterResume, settings: Settings,
-          known: list[KnownSkill] | tuple[KnownSkill, ...] = ()) -> None:
-    """Work out placed skills and gaps from the Skills database as it is now."""
-    matcher = Matcher.from_requirements(t.requirements, settings.lexicon())
+@dataclass
+class Context:
+    """What placement and scoring read besides the run: the Skills database now, your
+    work details, and how often your saved JDs asked for each term."""
+
+    known: list[KnownSkill] | tuple[KnownSkill, ...] = ()
+    profile: Profile | None = None
+    demand: dict[str, int] | None = None
+    jd_count: int = 0
+
+
+def place(t: TailoredResume, master: MasterResume, settings: Settings, ctx: Context | None = None) -> None:
+    """Work out placed skills, gaps and the match score from the current context."""
+    ctx = ctx or Context()
+    matcher = Matcher.from_requirements(t.requirements, settings.lexicon(), settings.scoring.preferred_factor)
     t.placed_skills, t.gaps = place_skills(master, matcher, t.fit, t.industry, settings.frameworks(),
-                                           known, settings.budget.fill_skills)
+                                           ctx.known, settings.budget.fill_skills)
+    t.match = score_match(master, t.requirements, matcher, ctx.known, settings.scoring, ctx.profile,
+                          ctx.demand, ctx.jd_count)
     a = t.audit_report
     a.checks = [c for c in a.checks if c.check != "skill_placement"]
     a.add("skill_placement", True, placement_detail(t))
@@ -98,12 +114,12 @@ def placement_detail(t: TailoredResume) -> str:
 
 
 def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: Settings,
-            *, known: list[KnownSkill] | tuple[KnownSkill, ...] | None = None) -> rw.RewriteOutcome:
-    """Rephrase bullets. Pass known (the Skills database now) to place skills again first."""
+            *, ctx: Context | None = None) -> rw.RewriteOutcome:
+    """Rephrase bullets. Pass ctx (the Skills database now) to place and score again first."""
     lexicon, rules = settings.lexicon(), settings.lint_rules()
-    matcher = Matcher.from_requirements(t.requirements, lexicon)
-    if known is not None:
-        place(t, master, settings, known)
+    matcher = Matcher.from_requirements(t.requirements, lexicon, settings.scoring.preferred_factor)
+    if ctx is not None:
+        place(t, master, settings, ctx)
     ranked = _apply_selection(t, master, matcher, settings)
 
     fitter = settings.line_fitter(master)
@@ -124,8 +140,8 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
     a.add("facts_and_lint", True,
           f"{rewritten} rewritten and passed every check; {len(outcome.retried)} needed a retry; "
           f"{len(outcome.fell_back)} kept their original text.")
-    if known is not None:
-        proven = {k.id for k in known if k.proven and not k.on_master}
+    if ctx is not None:
+        proven = {k.id for k in ctx.known if k.proven and not k.on_master}
         orphans = orphan_issues(master, t.skill_ids, t.placed_skills, proven)
         a.add("no_orphan_skills", not orphans, "; ".join(i.message for i in orphans) or
               "Every skill is from your master skills lines or a proven skill on your Skills page.")

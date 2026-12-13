@@ -108,7 +108,8 @@ class Store:
             files = {p.suffix.lstrip(".") for p in path.parent.iterdir() if p.suffix in (".docx", ".pdf")}
             out.append({
                 "run_id": t.run_id, "company": t.company, "role_title": t.role_title,
-                "created_at": t.created_at.isoformat(), "fit": t.fit.score,
+                "created_at": t.created_at.isoformat(), "fit": t.match.score if t.match else t.fit.score,
+                "verdict": t.match.verdict if t.match else None,
                 "pages": t.page_count, "exported": sorted(files),
             })
         out.sort(key=lambda r: r["created_at"], reverse=True)

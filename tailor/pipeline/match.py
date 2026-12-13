@@ -1,16 +1,22 @@
-"""Step 2: score master content against the JD requirements. Plain code, no LLM."""
+"""Step 2: score master content against the JD requirements. Plain code, no LLM.
+
+Bullet relevance and the job match score (score.py) share one engine: the same
+requirement weights (kind, required or preferred) and the same recency decay.
+"""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
+from tailor.config import Scoring
 from tailor.models import FitResult, JobRequirements, MasterResume, Skill
+from tailor.pipeline.dates import end_of, recency, years_since
 from tailor.validate.lexicon import Lexicon, find_spans
 
 # How much each kind of requirement counts toward the fit score.
 KIND_WEIGHTS = {"skills": 1.0, "tools": 1.0, "frameworks": 1.0, "certifications": 1.0, "keywords": 0.5}
-RECENCY_BOOST = 0.3  # added to the newest role's bullets, shrinking for older roles
+RECENCY_BOOST = 0.3  # added to a current role's bullets, decaying with how long ago the role ended
 # Impact breaks ties between equally relevant bullets: a stated number or outcome wins.
 IMPACT_WEIGHT = 0.15
 _NUMBER_RE = re.compile(r"\d")
@@ -32,8 +38,9 @@ def _loose(text: str) -> str:
 class Requirement:
     term: str
     kind: str
-    weight: float
+    weight: float  # kind weight, times preferred_factor for a preferred term
     canonical: str | None
+    required: bool = True
 
 
 @dataclass
@@ -42,7 +49,8 @@ class Matcher:
     requirements: list[Requirement] = field(default_factory=list)
 
     @classmethod
-    def from_requirements(cls, req: JobRequirements, lexicon: Lexicon) -> "Matcher":
+    def from_requirements(cls, req: JobRequirements, lexicon: Lexicon,
+                          preferred_factor: float = Scoring.preferred_factor) -> "Matcher":
         m = cls(lexicon)
         seen: set[str] = set()
         for kind, weight in KIND_WEIGHTS.items():
@@ -52,7 +60,9 @@ class Matcher:
                 if key in seen:
                     continue
                 seen.add(key)
-                m.requirements.append(Requirement(term, kind, weight, canon))
+                required = not req.is_preferred(term)
+                m.requirements.append(Requirement(term, kind, weight * (1 if required else preferred_factor),
+                                                  canon, required))
         return m
 
     # -- single checks --
@@ -86,12 +96,24 @@ class Matcher:
         return sum(r.weight for r in self.requirements if self.matches_skill(r, skill))
 
 
-def score_bullets(master: MasterResume, matcher: Matcher) -> dict[str, float]:
+def role_recency(master: MasterResume, scoring: Scoring = Scoring()) -> dict[str, float]:
+    """0 to 1 per role, from how long ago it ended. Roles without readable dates fall back
+    to their position (the master lists newest first)."""
+    out: dict[str, float] = {}
+    n = max(1, len(master.roles))
+    for i, role in enumerate(master.roles):
+        ago = years_since(end_of(role.dates))
+        out[role.source_id] = (recency(ago, scoring.half_life_years, scoring.recency_floor, scoring.undated)
+                               if ago is not None else 1 - i / n)
+    return out
+
+
+def score_bullets(master: MasterResume, matcher: Matcher, scoring: Scoring = Scoring()) -> dict[str, float]:
     """Relevance score for every bullet, keyed by source_id."""
     scores: dict[str, float] = {}
-    n = max(1, len(master.roles))
-    for i, role in enumerate(master.roles):  # master lists newest first
-        boost = RECENCY_BOOST * (1 - i / n)
+    rec = role_recency(master, scoring)
+    for role in master.roles:
+        boost = RECENCY_BOOST * rec[role.source_id]
         for b in role.bullets:
             scores[b.source_id] = matcher.text_score(b.text) + boost
     for proj in master.projects:

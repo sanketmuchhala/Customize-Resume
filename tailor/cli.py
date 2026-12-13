@@ -161,13 +161,18 @@ def cmd_run(args) -> int:
     llm = CachedLLM(make_provider(s), s.cache_dir)
     db = SkillsDB(s.db)
     db.seed_from_master(master, s.lexicon())
-    known = db.known(set(evidence_items(master)))
-    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role, known=known)
+    from tailor.profile import load_profile
+
+    ctx = pipeline.Context(known=db.known(set(evidence_items(master))), profile=load_profile(s.profile_path),
+                           demand=db.demand(), jd_count=db.jd_count())
+    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role, ctx=ctx)
     store.save_run(t, master, jd)
     db.record_demand(t.run_id, t.requirements.all_terms(), s.lexicon())
     print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.placed_skills)} skill(s) placed from your "
           f"Skills page, {len(t.gaps)} gap(s) left out")
-    pipeline.rewrite(t, master, llm, s, known=known)
+    if t.match:
+        print(f"Match {t.match.score:.0f}/100: {t.match.verdict}. {t.match.reason}")
+    pipeline.rewrite(t, master, llm, s, ctx=ctx)
     t.dropped_ids = []
     _, m, d = store.load_run(t.run_id)
     res = export(t, m, s, d, basename=export_basename(m, t))

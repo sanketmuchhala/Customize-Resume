@@ -56,6 +56,11 @@ class KnownSkill:
     on_master: bool = False  # tied to a skill on your master's skills lines
     why: str = ""  # status reason, e.g. "Shown by 2 items on your resume."
     evidence: int = 0  # evidence items that still exist on the master
+    evidence_ids: tuple[str, ...] = ()  # those items' source_ids
+    proficiency: str | None = None  # learning, working or strong
+    last_used: str | None = None  # "2023" or "2023-04", as you set it
+    master_id: str | None = None  # the master skill it is tied to
+    demand: float = 0.0  # share of your saved JDs that ask for it, 0 to 1
 
     def names(self) -> list[str]:
         return list(dict.fromkeys(n for n in (self.name, self.canonical, *self.aliases) if n))
@@ -181,8 +186,10 @@ def place_skills(master: MasterResume, matcher: Matcher, fit_result: FitResult, 
             else:
                 gap(r, "industry")
 
-    # Page filler: proven skills this JD does not ask for, strongest evidence first.
-    rest = sorted((k for k in candidates if k.id not in used), key=lambda k: (-k.evidence, k.name.lower()))
+    # Page filler: proven skills this JD does not ask for, most in demand across your
+    # saved JDs first, then strongest evidence.
+    rest = sorted((k for k in candidates if k.id not in used),
+                  key=lambda k: (-round(k.demand, 2), -k.evidence, k.name.lower()))
     for k in rest[:max(0, fill_max)]:
         used.add(k.id)
         cat, note = skill_line_for(k.name, k.category, "skill", master)

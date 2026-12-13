@@ -157,9 +157,9 @@ def test_placed_skill_is_never_added_to_bullets(tmp_path, master, settings):
 
     llm, _ = make_llm(tmp_path, adds_approved)
     known = [KnownSkill(1, "Kubernetes", "Development", proven=True)]
-    t = run.analyze(master, CLEAN_JD, llm, settings, known=known)
+    t = run.analyze(master, CLEAN_JD, llm, settings, ctx=run.Context(known=known))
     assert [p.name for p in t.placed_skills] == ["Kubernetes"]
-    run.rewrite(t, master, llm, settings, known=known)
+    run.rewrite(t, master, llm, settings, ctx=run.Context(known=known))
     b = next(x for x in t.bullets if x.original_text == target)
     assert "Kubernetes" not in b.final_text and b.status == BulletStatus.fallback
 

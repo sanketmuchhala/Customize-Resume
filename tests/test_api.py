@@ -267,3 +267,24 @@ def test_preview_shows_pages_of_the_exported_pdf(env):
     assert img.status_code == 200 and img.content[:8] == b"\x89PNG\r\n\x1a\n"
     missing = client.get(f"/api/runs/{rid}/preview/9.png")
     assert missing.status_code == 404 and "no page 9" in missing.json()["detail"]
+
+
+def test_match_score_and_your_details(env):
+    client, _, settings = env
+    setup_master(client)
+    run = new_run(client)
+    m = run["match"]
+    assert 0 <= m["score"] <= 100 and m["verdict"] and m["parts"]
+    assert client.get("/api/profile").json()["us_citizen"] is None  # nothing set yet
+
+    r = client.put("/api/profile", json={"clearance": "Secret", "us_citizen": True, "work_setups": ["remote"],
+                                         "locations": ["Columbus"]})
+    assert r.status_code == 200
+    assert settings.profile_path.exists() and settings.profile_path.parent.name == "data"
+    assert client.get("/api/profile").json()["work_setups"] == ["remote"]
+    assert client.put("/api/profile", json={"work_setups": ["moon"]}).status_code == 422
+
+    again = client.post(f"/api/runs/{run['run_id']}/placement").json()
+    assert again["match"]["score"] == m["score"]  # details only change flags
+    listed = client.get("/api/runs").json()[0]
+    assert listed["fit"] == m["score"] and listed["verdict"] == m["verdict"]

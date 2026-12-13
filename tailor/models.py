@@ -250,6 +250,20 @@ class JobRequirements(BaseModel):
     keywords: list[Term] = Field(default_factory=list, max_length=40)
     seniority: Literal["intern", "junior", "mid", "senior", "lead", "manager", "unknown"] = "unknown"
     industry: str = Field(default="unknown", max_length=40)
+    # Terms from the lists above that the posting calls preferred, a plus, or nice to have.
+    # Every other term is required.
+    preferred: list[Term] = Field(default_factory=list, max_length=80)
+    # Hard requirements. Each is kept only when the JD text states it (see extract.py).
+    years_required: float | None = None  # minimum years of experience
+    education: Literal["none", "associate", "bachelor", "master", "phd", "unknown"] = "unknown"
+    education_equivalent: bool = False  # "or equivalent experience"
+    clearance: str | None = Field(default=None, max_length=40)  # as written, e.g. "Secret"
+    citizenship: bool = False  # US citizenship required
+    work_setup: Literal["onsite", "hybrid", "remote", "unknown"] = "unknown"
+    location: str | None = Field(default=None, max_length=60)  # as written, e.g. "Columbus, OH"
+
+    def is_preferred(self, term: str) -> bool:
+        return term.lower() in {p.lower() for p in self.preferred}
 
     def all_terms(self) -> list[str]:
         seen: dict[str, str] = {}
@@ -319,6 +333,44 @@ class Gap(BaseModel):
     skill_id: int | None = None  # set when the Skills page has it, but unproven
 
 
+class MatchPart(BaseModel):
+    key: str  # required, preferred, experience, education
+    label: str
+    score: float  # 0 to 1
+    weight: float  # share of the total after re-weighting, 0 to 1
+    detail: str = ""
+
+
+class TermNote(BaseModel):
+    """One strength or gap, with where it is proven or why it matters."""
+
+    term: str
+    kind: str = "skill"
+    required: bool = True
+    credit: float = 0.0  # 0 to 1: how strongly your resume shows it
+    note: str = ""
+
+
+class Flag(BaseModel):
+    """A hard requirement, shown apart from the score."""
+
+    code: str  # years, education, clearance, citizenship, work_setup, location
+    label: str
+    status: Literal["ok", "warn", "fail", "check"]
+    detail: str
+
+
+class MatchScore(BaseModel):
+    score: float  # 0 to 100
+    verdict: str
+    reason: str
+    parts: list[MatchPart] = []
+    strengths: list[TermNote] = []  # top 5
+    gaps: list[TermNote] = []  # top 5
+    flags: list[Flag] = []
+    years: float = 0.0  # your years of experience, internships weighted
+
+
 class BulletStatus(str, Enum):
     original = "original"  # master text, unchanged
     rewritten = "rewritten"  # model rephrase that passed every check
@@ -358,7 +410,8 @@ class TailoredResume(BaseModel):
     prompt_version: str
     model: str
     requirements: JobRequirements
-    fit: FitResult
+    fit: FitResult  # term coverage
+    match: MatchScore | None = None  # the job match score (Phase 6); None on older runs
     # Skills from the Skills database placed on skills lines, and what is still missing.
     placed_skills: list[PlacedSkill] = []
     gaps: list[Gap] = []

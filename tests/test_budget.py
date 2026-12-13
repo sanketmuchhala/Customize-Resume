@@ -85,8 +85,8 @@ def extractor(step, messages):
 
 def tailored(master, settings, known=()):
     llm = CachedLLM(FakeProvider({"extract": extractor, "rewrite": identity}), None)
-    t = run.analyze(master, CLEAN_JD, llm, settings, known=known)
-    run.rewrite(t, master, llm, settings, known=known)
+    t = run.analyze(master, CLEAN_JD, llm, settings, ctx=run.Context(known=known))
+    run.rewrite(t, master, llm, settings, ctx=run.Context(known=known))
     return t
 
 

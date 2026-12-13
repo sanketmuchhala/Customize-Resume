@@ -63,6 +63,61 @@ class Budget:
 
 
 @dataclass(frozen=True)
+class Scoring:
+    """Job match scoring from [scoring] in settings.toml. See tailor/pipeline/score.py."""
+
+    # Parts of the match score. Parts a JD gives no data for are left out and the
+    # rest re-weighted, so a JD without a years requirement is not marked down.
+    weights: tuple[tuple[str, float], ...] = (
+        ("required", 0.50), ("preferred", 0.15), ("experience", 0.20), ("education", 0.15))
+    shown_floor: float = 0.6  # a term your resume shows earns shown_floor + (1 - shown_floor) x strength
+    preferred_factor: float = 0.6  # a preferred term counts this much of a required one in bullet relevance
+    half_life_years: float = 6.0  # recency: a skill last used this long ago counts half
+    recency_floor: float = 0.5
+    undated: float = 0.85  # recency for evidence with no date (projects, labs)
+    proficiency: tuple[tuple[str, float], ...] = (
+        ("strong", 1.0), ("working", 0.9), ("learning", 0.65), ("", 0.9))
+    evidence: tuple[tuple[str, float], ...] = (
+        ("job", 1.0), ("project", 0.9), ("lab", 0.9), ("cert", 0.85), ("coursework", 0.75), ("skills_line", 0.7))
+    demand_boost: float = 0.25  # ranking boost for terms many of your saved JDs ask for
+    intern_weight: float = 0.5  # internship months count this much toward years of experience
+    verdicts: tuple[tuple[str, float], ...] = (
+        ("Strong match", 75), ("Good match", 60), ("Stretch", 45), ("Long shot", 0))
+
+    def weight_of(self, part: str) -> float:
+        return dict(self.weights).get(part, 0.0)
+
+    @classmethod
+    def from_toml(cls, data: dict) -> "Scoring":
+        d = cls()
+
+        def pairs(key: str, default: tuple) -> tuple:
+            got = data.get(key)
+            return tuple((str(k), float(v)) for k, v in got.items()) if isinstance(got, dict) else default
+
+        s = cls(
+            weights=pairs("weights", d.weights),
+            shown_floor=float(data.get("shown_floor", d.shown_floor)),
+            preferred_factor=float(data.get("preferred_factor", d.preferred_factor)),
+            half_life_years=float(data.get("half_life_years", d.half_life_years)),
+            recency_floor=float(data.get("recency_floor", d.recency_floor)),
+            undated=float(data.get("undated", d.undated)),
+            proficiency=pairs("proficiency", d.proficiency),
+            evidence=pairs("evidence", d.evidence),
+            demand_boost=float(data.get("demand_boost", d.demand_boost)),
+            intern_weight=float(data.get("intern_weight", d.intern_weight)),
+            verdicts=tuple(sorted(pairs("verdicts", d.verdicts), key=lambda kv: -kv[1])),
+        )
+        if any(w < 0 for _, w in s.weights) or not sum(w for _, w in s.weights):
+            raise ValueError("scoring.weights must be zero or more, and not all zero.")
+        if not 0 <= s.shown_floor <= 1:
+            raise ValueError("scoring.shown_floor must be between 0 and 1.")
+        if s.half_life_years <= 0:
+            raise ValueError("scoring.half_life_years must be above 0.")
+        return s
+
+
+@dataclass(frozen=True)
 class Settings:
     master_docx: Path
     master_json: Path
@@ -81,6 +136,12 @@ class Settings:
     max_lines: int = 2
     min_last_line: float = 0.40
     db_path: Path | None = None
+    scoring: Scoring = Scoring()
+
+    @property
+    def profile_path(self) -> Path:
+        """Your work details (clearance, citizenship, work setup). Private: lives in data/."""
+        return self.master_json.parent.parent / "profile.json"
 
     @property
     def db(self) -> Path:
@@ -170,4 +231,5 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         db_path=root / paths["db"] if paths.get("db") else None,
         max_lines=int(data.get("lines", {}).get("max_lines", 2)),
         min_last_line=float(data.get("lines", {}).get("min_last_line", 0.40)),
+        scoring=Scoring.from_toml(data.get("scoring", {})),
     )

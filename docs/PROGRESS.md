@@ -68,13 +68,13 @@
 - [x] Placement reasons logged in audit_report
 
 ## Phase 6: Relevance and match scoring
-- [ ] Skill weight: recency decay, proficiency, evidence strength, JD demand over time
-- [ ] Extraction: required/preferred, years, education, clearance, citizenship, location/onsite
-- [ ] Job match score from weighted parts (weights in config)
-- [ ] Hard flags shown separately
-- [ ] Output: score, breakdown chart, top 5 strengths, top 5 gaps, verdict with reason
-- [ ] Bullet relevance uses the same engine
-- [ ] Unit tests for the scoring math
+- [x] Skill weight: recency decay, proficiency, evidence strength, JD demand over time
+- [x] Extraction: required/preferred, years, education, clearance, citizenship, location/onsite
+- [x] Job match score from weighted parts (weights in config)
+- [x] Hard flags shown separately
+- [x] Output: score, breakdown chart, top 5 strengths, top 5 gaps, verdict with reason
+- [x] Bullet relevance uses the same engine
+- [x] Unit tests for the scoring math
 
 ## Phase 7: Job links and batch mode
 - [ ] URLs (one per line) or pasted text on the new application screen
@@ -216,5 +216,29 @@
 - Open issues: none.
 - Tests: 175 passed; ruff clean.
 
+### Phase 6 (done)
+- Done:
+  - `tailor/pipeline/dates.py`: reads role dates ("April 2024 - January 2025", "June 2023 - Present", "2021 - 2022", "03/2020 - 05/2021", seasons), weighted months of experience (a shared month counts once, at the higher weight), and the recency decay.
+  - Extraction prompt `extract-v2`: required vs preferred, minimum years, minimum degree (and "or equivalent"), clearance, US citizenship, work setup and location. Code keeps each only when the JD text states it: years must sit next to "years" in the JD, a degree level needs a degree word, clearance and location must appear verbatim, citizenship needs "citizen", work setup needs its word. Preferred terms must be among the kept terms.
+  - `tailor/pipeline/score.py`:
+    - strength of a skill = proficiency x evidence kind x recency (+0.05 per extra evidence item, at most +0.10);
+    - each JD term takes the best strength of any proof (Skills-page skill, skills-line skill, job bullet with its role's recency, project/lab, certification, education); credit = shown_floor + (1 - shown_floor) x strength, 0 if unproven;
+    - parts: required, preferred, experience (years / years asked, capped), education; parts the JD gives no data for are dropped and the rest re-weighted;
+    - top 5 strengths and gaps; JD demand reorders them (never changes the score);
+    - hard flags (years, degree, clearance, citizenship, work setup, location) with ok / warn / fail / check; a fail makes the verdict "Long shot"; verdict bands from config.
+  - All weights in `[scoring]` in settings.toml (`Scoring` in config.py).
+  - Bullet relevance uses the same engine: requirement weights include the preferred factor, and the role recency boost uses the same decay by end date (position only when dates can't be read).
+  - Your details (clearance, citizenship, work setups, places) in `data/profile.json` (git-ignored; hygiene test covers it), `GET/PUT /api/profile`, edited from the Fit screen. Unset details show as "check", never fail.
+  - `TailoredResume.match`, recomputed with placement (analyze, every Fit visit, rewrite). History shows the match score and verdict.
+  - Fit screen: match ring, verdict and reason, breakdown bars (one per part: score, weight, points; hover text), hard requirements card, top strengths and gaps. Step 1 is now "Match and skills".
+- Decisions:
+  - Your years: role dates only, internships at half weight (2.5 years on the real master).
+  - Shown floor 0.6: with pure multiplication a strongly proven skill from a role that ended two years ago earned only about 0.8, so every match looked weak. Now being shown matters most and strength refines it.
+  - Defaults: proficiency strong 1.0 / working 0.9 / learning 0.65 / not set 0.9; evidence job 1.0, project and lab 0.9, cert 0.85, coursework 0.75, skills line only 0.7; half-life 6 years, floor 0.5; undated 0.85.
+  - Verdict bands: Strong 75, Good 60, Stretch 45, else Long shot.
+- Results on the real data (old v1-extracted runs, so every term counts as required): Harborline Health SOC Analyst 47.5 Stretch; Calder Ridge GRC Analyst 40.0 Long shot; Amazon SDE 9.0 Long shot.
+- Open issues: generic JD keywords ("logging", "policies") can count as gaps even when related skills exist; better lexicon aliases would help (Phase 9 content work).
+- Tests: 214 passed (`tests/test_score.py` covers the scoring math); ruff clean.
+
 ## Next step
-Phase 6 (Relevance and match scoring).
+Phase 7 (Job links and batch mode).

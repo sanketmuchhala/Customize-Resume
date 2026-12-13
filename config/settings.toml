@@ -45,6 +45,54 @@ fill_relevance = 0.5
 # are the first thing removed when space runs out.
 fill_skills = 6
 
+[scoring]
+# Job match score, 0 to 100. See tailor/pipeline/score.py.
+# A JD term your resume shows earns shown_floor + (1 - shown_floor) x its strength,
+# so being shown at all matters most and how well it is proven refines it.
+shown_floor = 0.6
+# A preferred ("nice to have") term counts this much of a required one.
+preferred_factor = 0.6
+# Recency: a skill last used half_life_years ago counts half, never below recency_floor.
+# Evidence with no date (projects, labs) counts as `undated`.
+half_life_years = 6.0
+recency_floor = 0.5
+undated = 0.85
+# Terms many of your saved JDs ask for rank higher among strengths, gaps and filler.
+demand_boost = 0.25
+# Internship months count this much toward your years of experience.
+intern_weight = 0.5
+
+# Parts of the score. A part the JD says nothing about (no years, no degree) is
+# left out and the others re-weighted.
+[scoring.weights]
+required = 0.50
+preferred = 0.15
+experience = 0.20
+education = 0.15
+
+# How much a skill counts, by your proficiency ("" = not set) and its best evidence.
+[scoring.proficiency]
+strong = 1.0
+working = 0.9
+learning = 0.65
+"" = 0.9
+
+[scoring.evidence]
+job = 1.0
+project = 0.9
+lab = 0.9
+cert = 0.85
+coursework = 0.75
+skills_line = 0.7
+
+# Verdict by score. A failed hard flag (clearance, citizenship, work setup,
+# years, degree) makes it "Long shot" whatever the score.
+[scoring.verdicts]
+"Strong match" = 75
+"Good match" = 60
+"Stretch" = 45
+"Long shot" = 0
+
 [export]
 # Written into the PDF and docx title. "{name}" is replaced with your name.
 title = "{name} Resume"

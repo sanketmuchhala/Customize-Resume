@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from tailor.config import Budget
+from tailor.config import Budget, Scoring
 from tailor.models import (
     BulletStatus,
     Issue,
@@ -50,9 +50,9 @@ class Selection:
 
 
 def select(master: MasterResume, matcher: Matcher, placed: list[PlacedSkill] | None = None,
-           budget: Budget | None = None) -> Selection:
+           budget: Budget | None = None, scoring: Scoring = Scoring()) -> Selection:
     sel = Selection()
-    bullet_scores = score_bullets(master, matcher)
+    bullet_scores = score_bullets(master, matcher, scoring)
     sel.project_scores = score_projects(master, bullet_scores, matcher)
     sel.skill_scores = score_skills(master, matcher)
 

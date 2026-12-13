@@ -234,14 +234,19 @@ class SkillsDB:
 
     def known(self, valid_ids: set[str]) -> list[KnownSkill]:
         """Every skill as plain data for the pipeline. valid_ids: evidence_items(master) keys."""
+        demand, jds = self.demand(), self.jd_count()
         out = []
         for r in self.all():
             status, why = status_of(r, valid_ids)
+            ev = tuple(e for e in r.evidence or [] if e in valid_ids)
+            asked = max((demand.get(loose(n), 0) for n in [r.canonical, r.name, *(r.aliases or [])]), default=0)
             out.append(KnownSkill(
                 id=r.id, name=r.name, category=r.category, canonical=r.canonical,
                 aliases=tuple(r.aliases or []), proven=status == "proven",
                 on_master=bool(r.master_id and r.master_id in valid_ids), why=why,
-                evidence=sum(1 for e in r.evidence or [] if e in valid_ids)))
+                evidence=len(ev), evidence_ids=ev, proficiency=r.proficiency, last_used=r.last_used,
+                master_id=r.master_id if r.master_id in valid_ids else None,
+                demand=asked / jds if jds else 0.0))
         return out
 
     def categories(self) -> list[str]:

@@ -30,6 +30,7 @@ from tailor.pipeline.match import Matcher
 from tailor.pipeline.rewrite import LINE_CODES, apply_bold, recheck_edit
 from tailor.pipeline.run import JDError
 from tailor.pipeline.select import select
+from tailor.profile import Profile, load_profile, save_profile
 from tailor.render.docx_render import RenderError
 from tailor.render.fit import export, export_basename
 from tailor.render.fonts import FontError
@@ -232,10 +233,12 @@ def create_app(settings: Settings | None = None,
         sync_skills()
         return {"saved": True, "warnings": warnings}
 
-    def known(master):
-        """The Skills database now, synced with the master, for skill placement."""
+    def context(master) -> pipeline.Context:
+        """The Skills database now (synced with the master), your details and JD demand."""
         sync_skills()
-        return skills_db.known(_valid_ids(master))
+        return pipeline.Context(known=skills_db.known(_valid_ids(master)),
+                                profile=load_profile(settings.profile_path),
+                                demand=skills_db.demand(), jd_count=skills_db.jd_count())
 
     # ----- skills -----
     def _valid_ids(master) -> set[str]:
@@ -322,7 +325,7 @@ def create_app(settings: Settings | None = None,
         master = store.load_master()
         t = pipeline.analyze(master, body.jd, llm(), settings, company=body.company.strip(),
                              role_title=body.role_title.strip(), industry=body.industry.strip(),
-                             known=known(master))
+                             ctx=context(master))
         store.save_run(t, master, body.jd)
         skills_db.record_demand(t.run_id, t.requirements.all_terms(), settings.lexicon())
         return t
@@ -345,13 +348,23 @@ def create_app(settings: Settings | None = None,
         skills_db.forget_run(run_id)
         return {"deleted": run_id}
 
+    # ----- your details (for hard flags) -----
+    @app.get("/api/profile")
+    def get_profile():
+        return load_profile(settings.profile_path)
+
+    @app.put("/api/profile")
+    def put_profile(body: Profile):
+        save_profile(settings.profile_path, body)
+        return body
+
     @app.post("/api/runs/{run_id}/placement")
     def placement(run_id: str):
         """Place skills again from the Skills database, for example after adding a gap to it."""
         t, m, _ = load(run_id)
-        pipeline.place(t, m, settings, known(m))
-        matcher = Matcher.from_requirements(t.requirements, settings.lexicon())
-        sel = select(m, matcher, t.placed_skills, settings.budget)
+        pipeline.place(t, m, settings, context(m))
+        matcher = Matcher.from_requirements(t.requirements, settings.lexicon(), settings.scoring.preferred_factor)
+        sel = select(m, matcher, t.placed_skills, settings.budget, settings.scoring)
         t.skill_ids, t.skill_category_order = sel.skill_ids, sel.skill_category_order
         store.save_run(t)
         return t
@@ -359,7 +372,7 @@ def create_app(settings: Settings | None = None,
     @app.post("/api/runs/{run_id}/rewrite")
     def rewrite(run_id: str):
         t, m, _ = load(run_id)
-        pipeline.rewrite(t, m, llm(), settings, known=known(m))
+        pipeline.rewrite(t, m, llm(), settings, ctx=context(m))
         t.dropped_ids = []
         store.save_run(t)
         return t
@@ -379,8 +392,8 @@ def create_app(settings: Settings | None = None,
             if not body.text or not body.text.strip():
                 raise HTTPException(400, "Edited text is empty.")
             b = recheck_edit(b, body.text, approved, lexicon, rules)
-        matcher = Matcher.from_requirements(t.requirements, lexicon)
-        ranked = select(m, matcher, t.placed_skills, settings.budget).ranked_terms
+        matcher = Matcher.from_requirements(t.requirements, lexicon, settings.scoring.preferred_factor)
+        ranked = select(m, matcher, t.placed_skills, settings.budget, settings.scoring).ranked_terms
         apply_bold([b], ranked, lexicon, rules)
         fitter = settings.line_fitter(m)
         if fitter is not None and fitter.applies(b.parent_id):

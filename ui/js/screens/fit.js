@@ -74,19 +74,11 @@ export async function render(view, runId) {
   mount(view,
     stepper(runId, "fit"),
     pageHead([run.company || "No company", run.role_title && h("span.muted", { style: { fontWeight: 400 } }, ` · ${run.role_title}`)],
-      "How well your resume covers this job, which skills were placed, and what is missing."),
+      "How well you match this job, what it strictly requires, which skills were placed, and what is missing."),
     h("div.stack",
-      h("div.card.fit-top",
-        ring(run.fit.score),
-        h("div.stack",
-          h("div.row",
-            h("span.pill", { class: fitClass(run.fit.score) }, `${Math.round(run.fit.coverage * 100)}% of terms covered`),
-            req.seniority !== "unknown" && h("span.pill", `Seniority: ${req.seniority}`),
-            run.industry && h("span.pill", `Industry: ${run.industry}`)),
-          h("div", h("h3", { style: { marginBottom: "8px" } }, `Matched (${run.fit.matched.length})`),
-            h("div.chips", run.fit.matched.length ? run.fit.matched.map(t => h("span.chip.hit", t)) : h("span.muted.small", "None"))),
-          h("div", h("h3", { style: { marginBottom: "8px" } }, `Missing (${run.fit.missing.length})`),
-            h("div.chips", run.fit.missing.length ? run.fit.missing.map(t => h("span.chip.miss", t)) : h("span.muted.small", "None"))))),
+      matchCard(run),
+      flagsCard(run, () => render(view, runId)),
+      notesCard(run),
       placedCard,
       gapsCard,
       errors,
@@ -94,14 +86,127 @@ export async function render(view, runId) {
         rewritten && h("a.btn", { href: `#/run/${runId}/review` }, "Go to review"), cont)));
 }
 
-function ring(score) {
+// ----- match score -----
+const FLAG = { ok: ["ok", "✓", "Met"], warn: ["warn", "!", "Close"], fail: ["bad", "✕", "Not met"], check: ["", "?", "Check"] };
+
+function matchCard(run) {
+  const m = run.match, req = run.requirements;
+  const score = m ? m.score : run.fit.score;
+  const terms = h("details.terms",
+    h("summary", `All job terms: ${run.fit.matched.length} on your master, ${run.fit.missing.length} not`),
+    h("div.stack", { style: { marginTop: "10px" } },
+      h("div.chips", run.fit.matched.map(t => h("span.chip.hit", t))),
+      h("div.chips", run.fit.missing.map(t => h("span.chip.miss", t)))));
+  return h("div.card.fit-top",
+    ring(score, m ? "Match" : "Fit score"),
+    h("div.stack",
+      m && h("div", h("h2.verdict", { class: verdictClass(m.verdict) }, m.verdict), h("p.muted", m.reason)),
+      h("div.row",
+        h("span.pill", `${Math.round(run.fit.coverage * 100)}% of terms on your master`),
+        m && h("span.pill", `${m.years} years of experience`),
+        req.seniority !== "unknown" && h("span.pill", `Seniority: ${req.seniority}`),
+        run.industry && h("span.pill", `Industry: ${run.industry}`)),
+      m && breakdown(m),
+      terms));
+}
+
+// A failed hard requirement makes the verdict "Long shot" even with a high score,
+// so colour follows the verdict, not the number.
+function verdictClass(v) {
+  return /strong|good/i.test(v) ? "ok" : /long/i.test(v) ? "warn" : "accent";
+}
+
+// One bar per part of the score: length is the part's score (0 to 100), the text
+// says its weight and the points it adds. One series, so no legend.
+function breakdown(m) {
+  return h("div.breakdown", { role: "table", "aria-label": "Score breakdown" },
+    m.parts.map(p => {
+      const pts = p.score * p.weight * 100;
+      const tip = `${p.label}: ${Math.round(p.score * 100)} of 100, weight ${Math.round(p.weight * 100)}%, adds ${pts.toFixed(1)} points. ${p.detail}.`;
+      return h("div.bd-row", { role: "row", title: tip },
+        h("span.bd-label", { role: "rowheader" }, p.label, h("span.muted", ` · ${Math.round(p.weight * 100)}%`)),
+        h("span.bd-track", { role: "cell", "aria-label": tip },
+          h("span.bd-fill", { style: { width: `${Math.max(0, Math.min(100, p.score * 100))}%` } })),
+        h("span.bd-value", { role: "cell" }, Math.round(p.score * 100)),
+        h("span.bd-detail.small.muted", { role: "cell" }, `${p.detail}; +${pts.toFixed(1)} points`));
+    }));
+}
+
+function flagsCard(run, rerender) {
+  const flags = run.match ? run.match.flags : [];
+  return h("div.card",
+    h("div.card-head", h("h2", "Hard requirements"), h("span.spacer"),
+      h("button.ghost.small", { type: "button", onclick: () => detailsDialog(rerender) }, "Your details")),
+    h("p.note", { style: { marginBottom: "12px" } },
+      "Shown apart from the score. A requirement you do not meet makes this a long shot whatever the score."),
+    flags.length
+      ? h("div.review-list", flags.map(f => {
+        const [cls, icon, word] = FLAG[f.status];
+        return h("div.decision.gap.flag", { class: f.status },
+          h("div.row", { style: { gap: "10px" } },
+            h("span.pill", { class: cls }, h("span", { "aria-hidden": "true" }, `${icon} `), word),
+            h("strong", f.label), h("span.small.muted", f.detail)));
+      }))
+      : h("p.muted", "The job description states no clearance, citizenship, work setup, years or degree requirement."));
+}
+
+function notesCard(run) {
+  const m = run.match;
+  if (!m) return null;
+  const list = (items, empty) => items.length
+    ? h("ol.term-notes", items.map(n => h("li",
+      h("div.row", { style: { gap: "8px" } }, h("strong", n.term), h("span.pill", n.kind),
+        !n.required && h("span.pill", "preferred")),
+      h("div.small.muted", n.note))))
+    : h("p.muted", empty);
+  return h("div.grid-2",
+    h("div.card", h("h2", "Top strengths"), list(m.strengths, "Nothing the job asks for is shown on your resume yet.")),
+    h("div.card", h("h2", "Top gaps"), list(m.gaps, "No gaps: your resume shows every term the job asks for.")));
+}
+
+async function detailsDialog(rerender) {
+  const p = await api("/api/profile");
+  const clearance = h("select",
+    [["", "Not set"], ["none", "None"], ["Public Trust", "Public Trust"], ["Secret", "Secret"],
+      ["Top Secret", "Top Secret"], ["TS/SCI", "TS/SCI"]].map(([v, l]) => h("option", {
+      value: v, selected: v === (p.has_no_clearance ? "none" : (p.clearance || "")) }, l)));
+  const citizen = h("select", [["", "Not set"], ["yes", "Yes"], ["no", "No"]].map(([v, l]) => h("option", {
+    value: v, selected: v === (p.us_citizen == null ? "" : p.us_citizen ? "yes" : "no") }, l)));
+  const setups = ["onsite", "hybrid", "remote"].map(s => h("label.check-row",
+    h("input", { type: "checkbox", value: s, checked: p.work_setups.includes(s) }), s));
+  const places = h("input", { type: "text", value: p.locations.join(", "), placeholder: "e.g. Columbus, Ohio, Remote US" });
+  const save = h("button.primary", { type: "submit" }, "Save");
+  const dlg = h("dialog",
+    h("form", { method: "dialog", onsubmit: async e => {
+      e.preventDefault();
+      const c = clearance.value;
+      const body = { clearance: c && c !== "none" ? c : null, has_no_clearance: c === "none",
+        us_citizen: citizen.value === "" ? null : citizen.value === "yes",
+        work_setups: setups.map(l => l.querySelector("input")).filter(i => i.checked).map(i => i.value),
+        locations: places.value.split(",").map(x => x.trim()).filter(Boolean) };
+      const out = await withBusy(save, "Saving", () => api("/api/profile", { method: "PUT", body }));
+      if (out) { dlg.close(); toast("Saved"); rerender(); }
+    } },
+      h("div.dlg-head", h("h2", "Your details")),
+      h("div.dlg-body",
+        h("p.small.muted", "Used only to check hard requirements. Kept in data/profile.json on this computer; never put on a resume."),
+        h("div.fields", h("label", "Security clearance", clearance), h("label", "US citizen", citizen)),
+        h("fieldset.plain", h("legend", "Work setups you accept"), h("div.row", setups)),
+        h("label", "Places you can work (comma separated)", places)),
+      h("div.dlg-foot", h("button", { type: "button", onclick: () => dlg.close() }, "Cancel"), save)));
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+function ring(score, label = "Fit score") {
   const r = 78, c = 2 * Math.PI * r, pct = Math.max(0, Math.min(100, score)) / 100;
-  return h("div.ring", { role: "img", "aria-label": `Fit score ${Math.round(score)} out of 100` },
+  return h("div.ring", { role: "img", "aria-label": `${label} ${Math.round(score)} out of 100` },
     svg(`<svg width="180" height="180" viewBox="0 0 180 180" aria-hidden="true">
       <circle cx="90" cy="90" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="12"/>
       <circle cx="90" cy="90" r="${r}" fill="none" stroke="var(--accent)" stroke-width="12" stroke-linecap="round"
         stroke-dasharray="${c * pct} ${c}"/></svg>`),
-    h("div.value", h("div", h("strong", Math.round(score)), h("span", "Fit score"))));
+    h("div.value", h("div", h("strong", Math.round(score)), h("span", label))));
 }
 
 function svg(markup) {
