@@ -237,6 +237,7 @@
   - Defaults: proficiency strong 1.0 / working 0.9 / learning 0.65 / not set 0.9; evidence job 1.0, project and lab 0.9, cert 0.85, coursework 0.75, skills line only 0.7; half-life 6 years, floor 0.5; undated 0.85.
   - Verdict bands: Strong 75, Good 60, Stretch 45, else Long shot.
 - Results on the real data (old v1-extracted runs, so every term counts as required): Harborline Health SOC Analyst 47.5 Stretch; Calder Ridge GRC Analyst 40.0 Long shot; Amazon SDE 9.0 Long shot.
+- Real model check (extract-v2, nvidia/nemotron-3.5-super-vl:free, samples/soc_analyst_jd.txt): every hard field matched the posting: 8 preferred terms (CySA+, GCIH, Defender for Endpoint, CrowdStrike Falcon, AWS, Azure, home lab, CTF), 1 year ("1 to 3 years"), bachelor's or equivalent, hybrid in Reston, VA, no clearance, no citizenship; 36 terms.
 - Open issues: generic JD keywords ("logging", "policies") can count as gaps even when related skills exist; better lexicon aliases would help (Phase 9 content work).
 - Tests: 214 passed (`tests/test_score.py` covers the scoring math); ruff clean.
 
