@@ -90,9 +90,9 @@ Phase record: complete on `feature/v2-phase-03` and merged into `feature/v2`. No
 - [x] Require one-click approval before inserting any discovered skill.
 - [x] Mark records without evidence and proficiency as unproven and expose their eligibility for Phase 5 resume exclusion.
 - [x] Test aliases, evidence integrity, CRUD, discovery approval, and unproven-skill exclusion.
-- [ ] Run the full test suite and merge `feature/v2-phase-04` into `feature/v2`.
+- [x] Run the full test suite and merge `feature/v2-phase-04` into `feature/v2`.
 
-Phase record: implementation complete on `feature/v2-phase-04`. SQLAlchemy uses a versioned SQLite schema at `data/tailor.db`, with additional filename ignores and temporary test database isolation. Existing master skills sync once; duplicate aliases are resolved first-wins to avoid ambiguous matching. CRUD validates evidence source IDs and verbatim quotes. Discover returns at most 50 suggestions, strips inferred proficiency/dates/notes, rejects unknown or unsupported evidence, and never inserts. The UI supports search, filters, editing, deletion, evidence rows, and one-click approval. Tests: `147 passed, 1 skipped`. Decision: a record is resume eligible when it has evidence or proficiency, matching the requested rule. Actual exclusion from tailored output is the next phase. Merge pending.
+Phase record: complete on `feature/v2-phase-04` and merged into `feature/v2`. SQLAlchemy uses a versioned SQLite schema at `data/tailor.db`, with additional filename ignores and temporary test database isolation. Existing master skills sync once; duplicate aliases are resolved first-wins to avoid ambiguous matching. CRUD validates evidence source IDs and verbatim quotes. Discover returns at most 50 suggestions, strips inferred proficiency/dates/notes, rejects unknown or unsupported evidence, and never inserts. The UI supports search, filters, editing, deletion, evidence rows, and one-click approval. Tests: `147 passed, 1 skipped`. Decision: a record is resume eligible when it has evidence or proficiency, matching the requested rule. Actual exclusion from tailored output is the next phase.
 
 ## Phase 5: Automatic skill placement
 
@@ -191,7 +191,7 @@ Phase record: not started.
 | Phase 1 | `feature/v2-phase-01` merged | 140 passed, 1 skipped | `390c8fe` and phase merge |
 | Phase 2 | `feature/v2-phase-02` merged | 142 passed, 1 skipped | `2a6737d` and phase merge |
 | Phase 3 | `feature/v2-phase-03` merged | 143 passed, 1 skipped | `a613b9b` and phase merge |
-| Phase 4 | `feature/v2-phase-04` implementation | 147 passed, 1 skipped | Pending |
+| Phase 4 | `feature/v2-phase-04` merged | 147 passed, 1 skipped | `a1643a6` and phase merge |
 
 ## Open issues
 
