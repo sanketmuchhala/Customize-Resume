@@ -1,12 +1,15 @@
 """Steps 7 to 8: render, convert, count pages, trim to fit, clean, and audit.
 
-If the PDF is over the page limit, the lowest-relevance content is dropped and
-the document is rendered again. Layout tokens are never touched.
+The PDF must have exactly the configured page count. Lowest-value optional
+content is dropped and the document is rendered again. Layout tokens are never
+touched.
 
-Drop order, lowest score first, within these floors:
-- every role keeps at least min_bullets_per_role bullets
-- the newest role is never shortened below its floor and no role is removed
-- a project loses bullets down to one, and then the whole project can go
+Drop order:
+- project and lab bullets, lowest relevance first, then empty project headers
+- an optional fourth IT Support bullet
+- lowest-relevance skill lines
+- other optional role bullets, never below configured role floors
+- education details and finally the summary
 """
 
 from __future__ import annotations
@@ -42,36 +45,63 @@ class ExportResult:
 
 
 def _drop_candidates(t: TailoredResume, master: MasterResume, settings: Settings) -> list[tuple[float, list[str]]]:
-    """Things that may be dropped next, as (score, ids). Lowest score goes first."""
-    dropped = set(t.dropped_ids)
+    """Return the next candidates in mandatory category order, then relevance order."""
+    dropped = set(t.policy_dropped_ids) | set(t.dropped_ids)
     live = [b for b in t.bullets if b.source_id not in dropped]
     by_parent: dict[str, list] = {}
     for b in live:
         by_parent.setdefault(b.parent_id, []).append(b)
 
-    out: list[tuple[float, list[str]]] = []
-    floor = settings.min_bullets_per_role
-    for role in master.roles:
-        items = by_parent.get(role.source_id, [])
-        if len(items) > floor:
-            worst = min(items, key=lambda b: b.score)
-            out.append((worst.score, [worst.source_id]))
+    def worst(items):
+        return min(items, key=lambda b: (b.score, b.impact_score))
+
+    projects: list[tuple[float, list[str]]] = []
     for pid in t.project_ids:
         if pid in dropped:
             continue
         items = by_parent.get(pid, [])
         if len(items) > 1:
-            worst = min(items, key=lambda b: b.score)
-            out.append((worst.score, [worst.source_id]))
+            b = worst(items)
+            projects.append((b.score, [b.source_id]))
         else:
             score = max((b.score for b in items), default=0.0)
-            # Removing a whole project costs more than one bullet, so it ranks a bit higher.
-            out.append((score + 0.25, [pid] + [b.source_id for b in items]))
-    for eid in t.education_ids:
-        for b in by_parent.get(eid, []):
-            out.append((b.score, [b.source_id]))
-    out.sort(key=lambda x: x[0])
-    return out
+            projects.append((score + 0.25, [pid] + [b.source_id for b in items]))
+    projects.sort(key=lambda x: x[0])
+
+    optional_fourth: list[tuple[float, list[str]]] = []
+    other_roles: list[tuple[float, list[str]]] = []
+    for role in master.roles:
+        items = by_parent.get(role.source_id, [])
+        policy = settings.role_policy(role.title, role.company)
+        floor = policy.min_bullets if policy else min(settings.min_bullets_per_role, len(role.bullets))
+        if len(items) <= floor:
+            continue
+        b = worst(items)
+        candidate = (b.score, [b.source_id])
+        if policy and policy.min_bullets == 3 and policy.max_bullets == 4 and len(items) == 4:
+            optional_fourth.append(candidate)
+        else:
+            other_roles.append(candidate)
+    optional_fourth.sort(key=lambda x: x[0])
+    other_roles.sort(key=lambda x: x[0])
+
+    from tailor.pipeline.match import Matcher
+
+    matcher = Matcher.from_requirements(t.requirements, settings.lexicon())
+    skill_lines: list[tuple[float, list[str]]] = []
+    skills = {s.source_id: s for s in master.skills}
+    for category in t.skill_category_order:
+        ids = [sid for sid in t.skill_ids
+               if sid not in dropped and sid in skills and skills[sid].category == category]
+        if ids:
+            score = max(matcher.skill_score(skills[sid]) for sid in ids)
+            skill_lines.append((score, ids))
+    skill_lines.sort(key=lambda x: x[0])
+
+    education = [(b.score, [b.source_id]) for eid in t.education_ids for b in by_parent.get(eid, [])]
+    education.sort(key=lambda x: x[0])
+    summary = [(by_parent["summary"][0].score, [by_parent["summary"][0].source_id])] if by_parent.get("summary") else []
+    return projects + optional_fourth + skill_lines + other_roles + education + summary
 
 
 def drop_sequence(t: TailoredResume, master: MasterResume, settings: Settings) -> list[list[str]]:
@@ -141,7 +171,7 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
 
     def fits(k: int) -> bool:
         pages = probes[k][0]
-        return pages is None or pages <= settings.max_pages
+        return pages is None or pages == settings.max_pages
 
     # Find the fewest drops that fit. Usually 0 does. Otherwise try 1, 2, 4, ... in one
     # batch, then narrow the gap with a few evenly spaced points per batch.
@@ -185,12 +215,25 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
                    if not leaks else f"still set: {leaks}")
         report.add("fonts_embedded", True,
                    f"PDF embeds the resume's own fonts: {', '.join(sorted(docx_fonts(docx_path)))}")
-        report.add("page_count", res.pages <= settings.max_pages,
-                   f"{res.pages} page(s); {len(t.dropped_ids)} item(s) dropped to fit"
-                   if res.pages <= settings.max_pages else
-                   f"{res.pages} pages even after trimming everything allowed")
+        report.add("page_count", res.pages == settings.max_pages,
+                   f"Exactly {res.pages} page; {len(t.dropped_ids)} item(s) dropped to fit"
+                   if res.pages == settings.max_pages else
+                   f"{res.pages} pages even after trimming everything allowed; exactly {settings.max_pages} required")
     elif not soffice:
         report.add("pdf_created", False, "No PDF was made: LibreOffice was not found."
                    if make_pdf else "No PDF was requested.")
+    removed = set(t.policy_dropped_ids) | set(t.dropped_ids)
+    role_problems = []
+    role_details = []
+    for role in master.roles:
+        count = sum(b.parent_id == role.source_id and b.source_id not in removed for b in t.bullets)
+        policy = settings.role_policy(role.title, role.company)
+        floor = policy.min_bullets if policy else min(settings.min_bullets_per_role, len(role.bullets))
+        ceiling = policy.max_bullets if policy else len(role.bullets)
+        role_details.append(f"{role.title}: {count} ({floor} to {ceiling})")
+        if count < floor or count > ceiling:
+            role_problems.append(role_details[-1])
+    report.add("role_bullet_counts", not role_problems,
+               "; ".join(role_problems) if role_problems else "; ".join(role_details))
     t.page_count = res.pages
     return res

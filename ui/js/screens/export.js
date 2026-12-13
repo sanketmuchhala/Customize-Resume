@@ -10,7 +10,8 @@ const CHECK_NAMES = {
   no_orphan_skills: "Every skill is backed or approved",
   bold_rules: "Bold limited to approved terms",
   llm_errors: "Model calls",
-  page_count: "Fits the page limit",
+  page_count: "Exactly one rendered page",
+  role_bullet_counts: "Role bullet budgets respected",
   layout_locked: "Layout matches your master",
   header_footer_unchanged: "Header and footer unchanged",
   fonts_embedded: "Fonts embedded in the PDF",
@@ -53,7 +54,7 @@ export async function render(view, runId) {
 
     if (!hasDocx) {
       mount(body, emptyState("Ready to export",
-        `Builds a .docx from your master's own styles${status && status.libreoffice ? " and a matching PDF" : ""}, trimmed to ${status ? status.max_pages : 2} pages if needed. Layout is never squeezed to fit: the lowest-scoring lines are dropped instead.`));
+        `Builds a .docx from your master's own styles${status && status.libreoffice ? " and a matching PDF" : ""}, kept to exactly ${status ? status.max_pages : 1} page. Layout is never squeezed to fit: the lowest-scoring lines are dropped instead.`));
       return;
     }
 

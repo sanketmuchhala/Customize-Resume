@@ -323,6 +323,7 @@ class TailoredBullet(BaseModel):
     final_text: str
     status: BulletStatus = BulletStatus.original
     score: float = 0.0
+    impact_score: float = 0.0
     bold_terms: list[str] = []
     issues: list[Issue] = []
 
@@ -358,4 +359,5 @@ class TailoredResume(BaseModel):
     layout: LayoutTokens
     audit_report: AuditReport = AuditReport()
     page_count: int | None = None
-    dropped_ids: list[str] = []  # removed by the fit loop
+    policy_dropped_ids: list[str] = []  # excluded by a configured role maximum
+    dropped_ids: list[str] = []  # removed by the rendered-page fit loop
