@@ -165,3 +165,63 @@ def test_content_audit(tmp_path, lexicon):
     bad = AuditReport()
     audit_content(bad_doc, bad)
     assert not next(c for c in bad.checks if c.check == "no_em_dashes").passed
+
+
+def _add_link(doc, paragraph, text, url):
+    rid = doc.part.relate_to(url, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+                             is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), rid)
+    run = OxmlElement("w:r")
+    t = OxmlElement("w:t")
+    t.text = text
+    run.append(t)
+    link.append(run)
+    paragraph._p.append(link)
+
+
+def _body_header_docx(path):
+    """Name, headline and contact in the body (not the page header), a skills label whose run
+    ends in a space, a school line with a plain location after a bold name, and certification
+    lines with an en dash separator and an inline link."""
+    doc = Document()
+    doc.add_paragraph("Jordan Lee", style="Title")
+    doc.add_paragraph("Data Engineer")
+    contact = doc.add_paragraph("Springfield, OH  |  jordan@example.com  |  ")
+    _add_link(doc, contact, "GitHub", "https://github.com/example")
+    doc.add_paragraph("SKILLS", style="Heading 1")
+    p = doc.add_paragraph()
+    p.add_run("Languages: ").bold = True
+    p.add_run("Python, SQL")
+    doc.add_paragraph("EDUCATION", style="Heading 1")
+    p = doc.add_paragraph()
+    p.add_run("State University").bold = True
+    p.add_run(" - Springfield, OH\t")
+    p.add_run("May 2024").bold = True
+    doc.add_paragraph("Master of Science in Data Science").runs[0].italic = True
+    p = doc.add_paragraph()
+    p.add_run("Relevant Coursework: ").bold = True
+    p.add_run("Databases, Statistics")
+    doc.add_paragraph("CERTIFICATIONS", style="Heading 1")
+    for name, issuer in [("Cloud Practitioner", "Example Cloud (2025)"), ("Data Analytics", "Example Org (2023)")]:
+        p = doc.add_paragraph(style="List Bullet")
+        p.add_run(name).bold = True
+        p.add_run(f" – {issuer}  |  ")
+        _add_link(doc, p, "Credential", "https://example.com/credential")
+    doc.save(path)
+    return path
+
+
+def test_untailored_render_keeps_body_header_links_and_spacing(tmp_path, lexicon):
+    src = _body_header_docx(tmp_path / "master.docx")
+    tp = ensure_template(src, tmp_path / "tpl")
+    master = import_docx(src, lexicon).master
+    out = render_docx(untailored(master), master, tmp_path / "out.docx", template=tp)
+    want = [p.text for p in Document(str(tp.reference)).paragraphs if p.text.strip()]
+    got = [p.text for p in Document(str(out)).paragraphs if p.text.strip()]
+    assert got == want  # name, headline and contact kept; one space after "Languages:"; " – " kept
+    body = Document(str(out)).element.body
+    assert len(body.findall(".//" + qn("w:hyperlink"))) == 3  # contact GitHub + two Credential links
+    school = next(p for p in Document(str(out)).paragraphs if p.text.startswith("State University"))
+    assert [(r.text.rstrip("\t"), bool(r.bold)) for r in school.runs if r.text.strip()][:2] == [
+        ("State University", True), (" - Springfield, OH", False)]
