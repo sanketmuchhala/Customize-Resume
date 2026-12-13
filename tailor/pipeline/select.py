@@ -64,9 +64,11 @@ def place_approved(item: MissingSkill, master: MasterResume) -> str:
 
 
 def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill], *,
-           settings: Settings | None = None, available_skills: list[Skill] | None = None) -> Selection:
+           settings: Settings | None = None, available_skills: list[Skill] | None = None,
+           skill_relevance: dict[str, float] | None = None) -> Selection:
     sel = Selection()
-    bullet_scores = score_bullets(master, matcher)
+    matcher.database_skills = available_skills or []
+    bullet_scores = score_bullets(master, matcher, skill_relevance)
     sel.project_scores = score_projects(master, bullet_scores, matcher)
     skill_source = master.skills if available_skills is None else available_skills
     scoring_master = master if available_skills is None else master.model_copy(update={"skills": skill_source})

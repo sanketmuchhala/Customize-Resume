@@ -43,6 +43,23 @@ company = "Matangi Printing Press"
 min_bullets = 3
 max_bullets = 4
 
+[scoring.job]
+required = 0.30
+preferred = 0.10
+evidence = 0.12
+recency = 0.08
+experience = 0.10
+education = 0.05
+certifications = 0.05
+domain = 0.05
+tools = 0.15
+
+[scoring.skill]
+recency = 0.30
+proficiency = 0.25
+evidence = 0.30
+demand = 0.15
+
 [export]
 # Written into the PDF and docx title. "{name}" is replaced with your name.
 title = "{name} Resume"

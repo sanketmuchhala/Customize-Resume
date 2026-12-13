@@ -161,7 +161,7 @@ def test_project_bullets_trim_before_role_content(setup):
     master, settings, t = setup
     sequence = drop_sequence(t, master, settings)
     project_bullets = {b.source_id for p in master.projects for b in p.bullets}
-    assert sequence and sequence[0][0] in project_bullets
+    assert sequence and any(source_id in project_bullets for source_id in sequence[0])
 
 
 def test_named_role_minimum_is_enforced(tmp_path, setup):

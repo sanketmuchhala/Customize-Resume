@@ -29,15 +29,22 @@ Rules:
 - Do not add anything that is not written in the job description.
 
 Return JSON only, with exactly these keys:
-{"skills": [], "tools": [], "frameworks": [], "certifications": [], "keywords": [],
+{"skills": [], "preferred_skills": [], "tools": [], "frameworks": [], "certifications": [], "keywords": [],
  "seniority": "intern|junior|mid|senior|lead|manager|unknown",
- "industry": "one or two words, or unknown"}
+ "industry": "one or two words, or unknown", "years_required": null,
+ "education_required": "", "location": "", "remote_policy": "remote|hybrid|onsite|unknown",
+ "clearance_required": false, "citizenship_required": false}
 
-skills: abilities and practices (incident response, threat hunting).
+skills: required abilities and practices (incident response, threat hunting).
+preferred_skills: optional or preferred abilities stated by the posting.
 tools: products, languages, platforms (Splunk, Python, AWS).
 frameworks: standards and regulations (NIST CSF, PCI DSS, HIPAA, ISO 27001).
 certifications: certifications (Security+, CISSP).
-keywords: other important domain terms that do not fit above."""
+keywords: other important domain terms that do not fit above.
+years_required: numeric years only when the posting states a requirement.
+education_required: degree requirement, or an empty string.
+location: job location, or an empty string.
+clearance_required and citizenship_required: true only for explicit requirements."""
 
 
 def jd_hash(jd: str) -> str:
@@ -144,14 +151,41 @@ def filter_requirements(raw: object, jd: str) -> JobRequirements:
     industry = raw.get("industry", "unknown")
     industry = re.sub(r"[^a-z ]", "", industry.lower()).strip()[:40] if isinstance(industry, str) else ""
 
+    def literal(key: str, maximum: int) -> str:
+        value = raw.get(key, "")
+        if not isinstance(value, str):
+            return ""
+        value = re.sub(r"\s+", " ", value).strip()[:maximum]
+        return value if value and _loose(value) in jd_loose else ""
+
+    years = raw.get("years_required")
+    try:
+        years = float(years) if years is not None else None
+    except (TypeError, ValueError):
+        years = None
+    if years is not None and (not 0 <= years <= 50 or str(int(years)) not in jd):
+        years = None
+    remote = raw.get("remote_policy", "unknown")
+    if remote not in {"remote", "hybrid", "onsite", "unknown"} or (remote != "unknown" and remote not in jd_loose):
+        remote = "unknown"
+
     return JobRequirements(
         skills=clean(raw.get("skills"))[:60],
+        preferred_skills=clean(raw.get("preferred_skills"))[:60],
         tools=clean(raw.get("tools"))[:60],
         frameworks=clean(raw.get("frameworks"))[:30],
         certifications=clean(raw.get("certifications"))[:20],
         keywords=clean(raw.get("keywords"))[:40],
         seniority=seniority,
         industry=industry or "unknown",
+        years_required=years,
+        education_required=literal("education_required", 100),
+        location=literal("location", 100),
+        remote_policy=remote,
+        clearance_required=bool(raw.get("clearance_required")) and bool(
+            re.search(r"security clearance|clearance required|active clearance", jd, re.IGNORECASE)),
+        citizenship_required=bool(raw.get("citizenship_required")) and bool(
+            re.search(r"U\.?S\.? citizen|United States citizen|citizenship required", jd, re.IGNORECASE)),
     )
 
 

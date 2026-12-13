@@ -109,18 +109,18 @@ Phase record: complete on `feature/v2-phase-05` and merged into `feature/v2`. Ne
 
 ## Phase 6: Explainable relevance and match scoring
 
-- [ ] Extract required/preferred skills, years, education, certifications, domain, tools, location, clearance, and citizenship requirements into structured data.
-- [ ] Implement recency, proficiency, evidence-strength, and historical JD-demand skill weights.
-- [ ] Implement configurable job-match weights for every requested component.
-- [ ] Derive experience and education evidence from the master without invented assumptions.
-- [ ] Show hard flags separately from the numeric score.
-- [ ] Persist an overall score, component breakdown, top five strengths, top five gaps, verdict, and reasons.
-- [ ] Add a breakdown chart to the Fit screen.
-- [ ] Use the same scoring service for bullet relevance and job matching.
-- [ ] Test all scoring math with fixed samples and boundary conditions.
+- [x] Extract required/preferred skills, years, education, certifications, domain, tools, location, clearance, and citizenship requirements into structured data.
+- [x] Implement recency, proficiency, evidence-strength, and historical JD-demand skill weights.
+- [x] Implement configurable job-match weights for every requested component.
+- [x] Derive experience and education evidence from the master without invented assumptions.
+- [x] Show hard flags separately from the numeric score.
+- [x] Persist an overall score, component breakdown, top five strengths, top five gaps, verdict, and reasons.
+- [x] Add a breakdown chart to the Fit screen.
+- [x] Use the same scoring service for bullet relevance and job matching.
+- [x] Test all scoring math with fixed samples and boundary conditions.
 - [ ] Run the full test suite and merge `feature/v2-phase-06` into `feature/v2`.
 
-Phase record: not started.
+Phase record: implementation complete on `feature/v2-phase-06`. Extraction accepts new fields only with literal JD support. Skill scores use five-year recency decay, configured proficiency values, ordered evidence strengths, and normalized demand from the versioned jobs table. Job scoring has nine configurable components with weights that must sum to 1. Candidate experience uses non-overlapping role months. Required coverage includes frameworks. The UI shows component bars, strengths, gaps, verdict, reasons, and separate hard flags. Shared skill scores feed bullet relevance and selection. Fixed tests verify a 94.00 skill example, component summation, flags, verdicts, and pipeline reuse. Tests: `151 passed, 1 skipped`. Merge pending.
 
 ## Phase 7: Job URLs and batch mode
 
@@ -193,6 +193,7 @@ Phase record: not started.
 | Phase 3 | `feature/v2-phase-03` merged | 143 passed, 1 skipped | `a613b9b` and phase merge |
 | Phase 4 | `feature/v2-phase-04` merged | 147 passed, 1 skipped | `a1643a6` and phase merge |
 | Phase 5 | `feature/v2-phase-05` merged | 148 passed, 1 skipped | `4a96c1a` and phase merge |
+| Phase 6 | `feature/v2-phase-06` implementation | 151 passed, 1 skipped | Pending |
 
 ## Open issues
 

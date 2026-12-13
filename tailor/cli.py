@@ -92,6 +92,7 @@ def cmd_run(args) -> int:
     """Whole pipeline for one JD, with automatic placement and gaps left out."""
     from tailor.pipeline import run as pipeline
     from tailor.db import Database
+    from tailor.db.jobs import JobStore
     from tailor.db.skills import SkillStore
     from tailor.llm.base import CachedLLM
     from tailor.llm.openrouter import make_provider
@@ -107,6 +108,7 @@ def cmd_run(args) -> int:
     skills.sync_master(master)
     t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role, skill_store=skills)
     store.save_run(t, master, jd)
+    JobStore(skills.database).record(t)
     print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.gaps)} gap(s) left out")
     pipeline.rewrite(t, master, llm, s, skill_store=skills)
     t.dropped_ids = []

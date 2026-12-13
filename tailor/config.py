@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -14,6 +14,14 @@ from dotenv import load_dotenv
 from tailor import ROOT
 from tailor.validate.lexicon import Lexicon
 from tailor.validate.lint import LintRules
+
+
+DEFAULT_JOB_WEIGHTS = {
+    "required": 0.30, "preferred": 0.10, "evidence": 0.12, "recency": 0.08,
+    "experience": 0.10, "education": 0.05, "certifications": 0.05,
+    "domain": 0.05, "tools": 0.15,
+}
+DEFAULT_SKILL_WEIGHTS = {"recency": 0.30, "proficiency": 0.25, "evidence": 0.30, "demand": 0.15}
 
 
 @dataclass(frozen=True)
@@ -51,6 +59,13 @@ class Settings:
     config_dir: Path
     role_policies: tuple[RolePolicy, ...] = ()
     database_path: Path | None = None
+    job_weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_JOB_WEIGHTS))
+    skill_weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SKILL_WEIGHTS))
+
+    def __post_init__(self) -> None:
+        for label, weights in (("job", self.job_weights), ("skill", self.skill_weights)):
+            if abs(sum(weights.values()) - 1.0) > 0.0001:
+                raise ValueError(f"{label} scoring weights must add up to 1.0")
 
     @property
     def api_key(self) -> str | None:
@@ -125,4 +140,6 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         export_title=export.get("title", "{name} Resume"),
         config_dir=config_dir,
         database_path=root / paths["database"] if paths.get("database") else None,
+        job_weights={**DEFAULT_JOB_WEIGHTS, **data.get("scoring", {}).get("job", {})},
+        skill_weights={**DEFAULT_SKILL_WEIGHTS, **data.get("scoring", {}).get("skill", {})},
     )

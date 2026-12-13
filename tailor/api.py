@@ -23,6 +23,7 @@ from tailor import ROOT
 from tailor.config import Settings, load_settings
 from tailor.db import Database
 from tailor.db.discover import discover_skills
+from tailor.db.jobs import JobStore
 from tailor.db.skills import SkillInput, SkillStore, master_sources
 from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.llm.base import CachedLLM, LLMError
@@ -94,6 +95,8 @@ def create_app(settings: Settings | None = None,
     store = Store(settings.master_json, settings.runs_dir)
     skills = SkillStore(Database(settings.database_path or settings.runs_dir.parent / "tailor.db"))
     app.state.skill_store = skills
+    jobs = JobStore(skills.database)
+    app.state.job_store = jobs
     if store.has_master():
         skills.sync_master(store.load_master())
 
@@ -275,6 +278,7 @@ def create_app(settings: Settings | None = None,
                              role_title=body.role_title.strip(), industry=body.industry.strip(),
                              skill_store=skills)
         store.save_run(t, master, body.jd)
+        jobs.record(t)
         return t
 
     @app.get("/api/runs/{run_id}")
