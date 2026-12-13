@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from tailor.config import Settings
 from tailor.models import (
     BulletStatus,
     Decision,
@@ -18,7 +19,7 @@ from tailor.models import (
     MissingSkill,
     TailoredBullet,
 )
-from tailor.pipeline.match import Matcher, score_bullets, score_projects, score_skills
+from tailor.pipeline.match import Matcher, impact_score, score_bullets, score_projects, score_skills
 
 _COMPLIANCE_HINTS = ("compliance", "grc", "governance", "risk", "framework", "standard")
 
@@ -36,6 +37,7 @@ class Selection:
     skill_ids: list[str] = field(default_factory=list)
     skill_category_order: list[str] = field(default_factory=list)
     bullets: list[TailoredBullet] = field(default_factory=list)
+    policy_dropped_ids: list[str] = field(default_factory=list)
     project_scores: dict[str, float] = field(default_factory=dict)
     skill_scores: dict[str, float] = field(default_factory=dict)
     ranked_terms: list[str] = field(default_factory=list)  # for bolding, most relevant first
@@ -60,7 +62,8 @@ def place_approved(item: MissingSkill, master: MasterResume) -> str:
     return best
 
 
-def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill]) -> Selection:
+def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill], *,
+           settings: Settings | None = None) -> Selection:
     sel = Selection()
     bullet_scores = score_bullets(master, matcher)
     sel.project_scores = score_projects(master, bullet_scores, matcher)
@@ -69,11 +72,16 @@ def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill]) 
     # Roles: date order, bullets by score (ties keep master order).
     for role in master.roles:
         sel.role_ids.append(role.source_id)
-        ranked = sorted(role.bullets, key=lambda b: -bullet_scores[b.source_id])
-        for b in ranked:
+        ranked = sorted(role.bullets, key=lambda b: (-bullet_scores[b.source_id], -impact_score(b.text)))
+        policy = settings.role_policy(role.title, role.company) if settings else None
+        maximum = policy.max_bullets if policy else None
+        for index, b in enumerate(ranked):
+            if maximum is not None and index >= maximum:
+                sel.policy_dropped_ids.append(b.source_id)
             sel.bullets.append(TailoredBullet(
                 source_id=b.source_id, parent_id=role.source_id, original_text=b.text,
-                final_text=b.text, status=BulletStatus.original, score=round(bullet_scores[b.source_id], 3)))
+                final_text=b.text, status=BulletStatus.original, score=round(bullet_scores[b.source_id], 3),
+                impact_score=impact_score(b.text)))
 
     # Projects by score; bullets inside by score.
     for proj in sorted(master.projects, key=lambda p: -sel.project_scores[p.source_id]):
@@ -81,7 +89,8 @@ def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill]) 
         for b in sorted(proj.bullets, key=lambda b: -bullet_scores[b.source_id]):
             sel.bullets.append(TailoredBullet(
                 source_id=b.source_id, parent_id=proj.source_id, original_text=b.text,
-                final_text=b.text, score=round(bullet_scores[b.source_id], 3)))
+                final_text=b.text, score=round(bullet_scores[b.source_id], 3),
+                impact_score=impact_score(b.text)))
 
     for edu in master.education:
         sel.education_ids.append(edu.source_id)

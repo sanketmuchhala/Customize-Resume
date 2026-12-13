@@ -102,7 +102,7 @@ def test_spans_follow_edited_text():
 
 def test_docx_fonts_lists_text_and_bullet_fonts(tmp_path):
     src = build(tmp_path / "master.docx")
-    assert "Calibri" in docx_fonts(src)
+    assert "Carlito" in docx_fonts(src)
 
 
 @pytest.mark.libreoffice

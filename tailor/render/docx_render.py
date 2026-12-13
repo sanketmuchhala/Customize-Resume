@@ -153,7 +153,7 @@ def _item_variant(store: dict, sid: str, prefix: str) -> tuple[str, int]:
 
 def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tpl: DocxTemplate) -> dict:
     meta = tp.meta
-    dropped = set(t.dropped_ids)
+    dropped = set(t.policy_dropped_ids) | set(t.dropped_ids)
     master_bullets = master.all_bullets()
     by_parent: dict[str, list[TailoredBullet]] = {}
     for b in t.bullets:
@@ -192,7 +192,8 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
         order_in_cat.setdefault(s.category, []).append(s.source_id)
     lines = []
     for cat in t.skill_category_order:
-        chosen = [skills_by_id[sid] for sid in t.skill_ids if skills_by_id[sid].category == cat]
+        chosen = [skills_by_id[sid] for sid in t.skill_ids
+                  if sid not in dropped and skills_by_id[sid].category == cat]
         extra = [i.term for i in approved if i.category == cat and i.kind != "certification"]
         if not chosen and not extra:
             continue

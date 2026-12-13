@@ -1,0 +1,197 @@
+# Resume Tailor v2 Progress
+
+Last updated: 2026-12-13
+Integration branch: `feature/v2`
+Base: `main` at `71e89341d4c22d1acd7ffdb79df4b40bd8287f08`
+
+## Recovery instructions
+
+Read this file before resuming. It records the required behavior, branch strategy, decisions, test status, and open issues. Work through unfinished phases in order. Do not push either remote. Do not merge into `main` without a new explicit user instruction.
+
+Each phase gets a `feature/v2-phase-NN` branch. After its tests pass, merge that branch into `feature/v2` with `--no-ff`, update this file, and commit the phase record. Keep personal data, `.env`, `data/`, SQLite databases, resumes, and generated exports out of Git.
+
+## Product decisions
+
+- Use the currently configured `data/master/Sanket_Muchhala_Resume.docx` and its `master_resume.json`.
+- Produce exactly one rendered PDF page. Measure the PDF, never estimate page count.
+- Use space through grounded content selection and concise rewriting. Never change fonts, margins, or spacing to force a fit.
+- Every bullet must occupy exactly one rendered line. No two-line bullets and no widow lines.
+- Content quality and factual grounding override page fill. If the constraints cannot be met, fail with actionable validation errors rather than inventing or padding content.
+- Role limits remain configurable. The originally requested named-role policies are supported even though those roles are absent from the current Sanket master.
+- Include the pre-existing DOCX importer fixes and resume-path change. Their tests must pass before the first phase commit.
+- Use sanitized synthetic-resume images in committed documentation. Keep real-resume renders and screenshots under ignored `data/` paths.
+- Automate skill placement, scoring, URL extraction, batch processing, collaborative editing, quality review, and validation as specified below.
+- Never invent a bullet, number, tool, skill, certification, outcome, or evidence link. All content must trace to `master_resume.json` or an eligible Skills database record.
+
+## Baseline
+
+- [x] Inspect current architecture, UI, rendering, validators, tests, and actual master structure.
+- [x] Create `feature/v2` from `main`.
+- [x] Record all phases and decisions in this file.
+- [x] Install Poppler for golden raster comparisons.
+- [ ] Obtain a licensed Calibri font installation for real PDF validation.
+- [x] Reach a green portable baseline test run.
+
+Initial baseline on 2026-12-13: `132 passed, 3 failed, 3 skipped`. All three failures were PDF tests blocked by missing Calibri. After installing Poppler and Carlito for portable synthetic fixtures, the baseline is `137 passed, 1 skipped`. The skip is the opt-in real-resume golden test, which still requires licensed Calibri.
+
+Pre-existing working changes accepted for v2:
+
+- `config/settings.toml`: selects the Sanket master DOCX.
+- `tailor/importer/docx_import.py`: fixes one-line role headers, labelled education details, and certification separators.
+- `tests/test_importer.py`: covers the importer fixes.
+
+## Phase 1: One-page content budget
+
+- [x] Add configurable role selection policies, including exact, minimum, and maximum bullet counts.
+- [x] Support the named Network Analyst, Python Developer, and IT Support Intern policies without hard-coding them into selection logic.
+- [x] Choose bullets by JD relevance and then source-grounded impact.
+- [x] Select the strongest grounded content for one page, using projects/labs and skill lines where relevant.
+- [x] If over one page, trim lowest-relevance project/lab bullets first, then optional role content while respecting configured floors.
+- [x] Refuse a result that cannot fit without changing layout or violating role floors.
+- [x] Audit the final rendered PDF for exactly one page and exact role bullet counts.
+- [x] Test over-long input, short input, infeasible input, relevance ordering, and role budgets.
+- [ ] Run the full test suite and merge `feature/v2-phase-01` into `feature/v2`.
+
+Phase record: implementation complete on `feature/v2-phase-01`. `max_pages = 1` now means exactly one page. Role caps are policy-driven, with separate `policy_dropped_ids` so export cannot restore capped bullets. Trimming is category ordered: projects/labs, optional IT fourth bullet, skill lines, other optional role bullets, education details, summary. Relevance ties use source-backed numeric/outcome impact. Tests: `140 passed, 1 skipped`. Open issue: real-resume rendering still needs Calibri. Merge pending.
+
+## Phase 2: Exactly one measured line per bullet
+
+- [ ] Read bullet font, size, indentation, and usable width from the actual DOCX.
+- [ ] Resolve actual font files and measure text with Pillow/fontTools metrics.
+- [ ] Extract existing bullet lines from the PDF and record maximum characters per line as a cross-check.
+- [ ] Reject zero-line, multi-line, and overflowing bullets after real rendering.
+- [ ] Give the rewrite step measured width feedback and retry with grounded tightening.
+- [ ] Keep original source text when no valid rewrite can be produced, while marking export invalid until the content is resolved.
+- [ ] Show measured pixel/point width, available width, utilization, and line count in Review.
+- [ ] Test rejection of two-line bullets and successful grounded tightening of an over-wide bullet.
+- [ ] Run the full test suite and merge `feature/v2-phase-02` into `feature/v2`.
+
+Phase record: not started.
+
+## Phase 3: Left-aligned single-column layout
+
+- [ ] Audit every section heading and content paragraph for alignment.
+- [ ] Change only alignment properties needed to make headings and content left-aligned.
+- [ ] Preserve fonts, spacing, margins, indentation, section order, and one-column ATS-safe structure.
+- [ ] Run golden visual comparisons and save before/after page images.
+- [ ] Confirm that visual differences are limited to intended alignment changes.
+- [ ] Run the full test suite and merge `feature/v2-phase-03` into `feature/v2`.
+
+Phase record: not started. Current master tokens already show left alignment except the justified summary.
+
+## Phase 4: Skills database and UI
+
+- [ ] Add SQLAlchemy and SQLite persistence under ignored `data/`.
+- [ ] Model name, canonical name, aliases, category, proficiency, usage contexts, evidence source IDs, first/last used, and notes.
+- [ ] Add database schema initialization and safe migrations for later phases.
+- [ ] Build Skills browse, search, category filter, add, edit, and delete UI.
+- [ ] Show exactly where each skill is proven on the master resume.
+- [ ] Add Discover suggestions grounded in master roles, projects, labs, coursework, and certifications.
+- [ ] Require one-click approval before inserting any discovered skill.
+- [ ] Mark records without evidence and proficiency as unproven and exclude them from resumes.
+- [ ] Test aliases, evidence integrity, CRUD, discovery approval, and unproven-skill exclusion.
+- [ ] Run the full test suite and merge `feature/v2-phase-04` into `feature/v2`.
+
+Phase record: not started.
+
+## Phase 5: Automatic skill placement
+
+- [ ] Remove the I have this / Undecided / Leave out controls and manual decisions API.
+- [ ] Match JD skills and frameworks through canonical names and aliases.
+- [ ] Place eligible skills into JD-aware category groups with deterministic validation and deduplication.
+- [ ] Leave unknown skills out automatically and show them in Gaps.
+- [ ] Open a prefilled skill form from each gap without adding anything automatically.
+- [ ] Log a one-line placement reason for every decision in `audit_report`.
+- [ ] Test aliases, frameworks, deduplication, gaps, unknown categories, and audit reasons.
+- [ ] Run the full test suite and merge `feature/v2-phase-05` into `feature/v2`.
+
+Phase record: not started.
+
+## Phase 6: Explainable relevance and match scoring
+
+- [ ] Extract required/preferred skills, years, education, certifications, domain, tools, location, clearance, and citizenship requirements into structured data.
+- [ ] Implement recency, proficiency, evidence-strength, and historical JD-demand skill weights.
+- [ ] Implement configurable job-match weights for every requested component.
+- [ ] Derive experience and education evidence from the master without invented assumptions.
+- [ ] Show hard flags separately from the numeric score.
+- [ ] Persist an overall score, component breakdown, top five strengths, top five gaps, verdict, and reasons.
+- [ ] Add a breakdown chart to the Fit screen.
+- [ ] Use the same scoring service for bullet relevance and job matching.
+- [ ] Test all scoring math with fixed samples and boundary conditions.
+- [ ] Run the full test suite and merge `feature/v2-phase-06` into `feature/v2`.
+
+Phase record: not started.
+
+## Phase 7: Job URLs and batch mode
+
+- [ ] Accept multiple URLs and pasted text on New application.
+- [ ] Fetch public pages safely with size, timeout, redirect, and private-network protections.
+- [ ] Extract title, company, location, requirements, and responsibilities.
+- [ ] Support Greenhouse, Lever, Workday, Ashby, iCIMS, JSON-LD, and generic career pages.
+- [ ] Use Playwright only for JavaScript-dependent pages and mark blocked/login pages `needs paste`.
+- [ ] Keep raw fetched and pasted content isolated to extraction; only validated structured requirements reach rewriting.
+- [ ] Add a durable SQLite background queue with progress and restart recovery.
+- [ ] Build a jobs dashboard with company, title, score, flags, status, sorting, and filtering.
+- [ ] Keep tailored content, history, and versions per job in the database.
+- [ ] Export individual DOCX/PDF files and a clearly named ZIP for a batch.
+- [ ] Test adapters with local fixtures, blocked pages, queue recovery, batch isolation, and ZIP names.
+- [ ] Run the full test suite and merge `feature/v2-phase-07` into `feature/v2`.
+
+Phase record: not started.
+
+## Phase 8: Collaborative export editor
+
+- [ ] Define allowlisted structured edit operations for chat requests.
+- [ ] Add a real DOCX/PDF preview beside a chat panel.
+- [ ] Return structured operations and a readable diff without applying them immediately.
+- [ ] Apply only after explicit user approval.
+- [ ] Refresh the real rendered preview after each applied change.
+- [ ] Add clickable bullet and skill-line editing through PDF coordinate mapping.
+- [ ] Run fact, writing, one-line, role-budget, and one-page validation on every edit.
+- [ ] Reject invalid edits with an explanation and offer the closest valid alternative.
+- [ ] Persist versions, undo/redo, and named snapshots per job.
+- [ ] Export DOCX and PDF from any saved version.
+- [ ] Test operation allowlisting, diff approval, invalid edits, undo/redo, snapshots, and version export.
+- [ ] Run the full test suite and merge `feature/v2-phase-08` into `feature/v2`.
+
+Phase record: not started.
+
+## Phase 9: Content quality review
+
+- [ ] Enforce strong action verbs and no repeated opening verb within a role.
+- [ ] Keep technical substance first and preserve only source-backed outcomes and numbers.
+- [ ] Enforce banned characters, phrases, buzzwords, and sentence-pattern variety.
+- [ ] Bold only Skills database tool/skill terms, at most two per bullet.
+- [ ] Add an IT/systems administration sample JD beside the SOC and GRC samples.
+- [ ] Run all three samples through the complete pipeline with real rendering.
+- [ ] Rasterize and inspect every final page, critique it from a technical recruiter's 30-second scan, improve weak output, and repeat.
+- [ ] Write `docs/quality-review.md` with findings and sanitized final images; keep actual-resume renders ignored.
+- [ ] Run the full test suite and merge `feature/v2-phase-09` into `feature/v2`.
+
+Phase record: not started.
+
+## Phase 10: Documentation and final validation
+
+- [ ] Update README features, setup, one start command, scoring, and no-invention guarantee in plain language.
+- [ ] Add sanitized screenshots of every application page.
+- [ ] Add and run Python lint and JavaScript syntax checks.
+- [ ] Run the complete unit, integration, database, API, PDF, browser, queue, editor, and golden test suites.
+- [ ] Verify `.gitignore` excludes secrets, personal data, SQLite files, resumes, and generated exports.
+- [ ] Confirm every checklist item and record any honest remaining limitation.
+- [ ] Merge `feature/v2-phase-10` into `feature/v2`.
+- [ ] Stop on `feature/v2`; ask before any push or merge to `main`.
+
+Phase record: not started.
+
+## Commit and test log
+
+| Phase | Branch/merge | Tests | Commit |
+| --- | --- | --- | --- |
+| Setup | `feature/v2` created | 132 passed, 3 failed, 3 skipped; Calibri blocker | Not committed |
+
+## Open issues
+
+1. Calibri is absent, so three existing PDF tests fail and actual-resume rendering is blocked.
+2. Poppler is absent, so golden raster tests are skipped.
+3. The current master does not contain the originally named Way to Web or Matangi roles. Their policies will be configurable and tested with fixtures; the Sanket master uses its own role policies.
+4. One-page and one-line constraints may make some JD outputs infeasible without content removal. The application must report this rather than fabricate or squeeze content.

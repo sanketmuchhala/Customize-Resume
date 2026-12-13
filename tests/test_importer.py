@@ -92,7 +92,7 @@ def test_layout_tokens_are_captured(imported):
     assert heading.alignment == "center"
     assert heading.run("main").bold and heading.run("main").size == 12.5
     bullet = lay.style("role_bullet")
-    assert bullet.run("main").font == "Calibri" and bullet.run("main").size == 10
+    assert bullet.run("main").font == "Carlito" and bullet.run("main").size == 10
     assert bullet.space_before == 5 and bullet.first_space_before == 0
     assert bullet.space_after == 3 and bullet.last_space_after == 6
     title = lay.style("role_title")
@@ -100,7 +100,7 @@ def test_layout_tokens_are_captured(imported):
     # "Not set" is the most common indent for headings, so none is recorded.
     assert heading.left_indent is None
     link = lay.style("project_header").run("meta")
-    assert link.font == "Calibri"
+    assert link.font == "Carlito"
 
 
 def test_stray_text_and_bad_link_are_reported(tmp_path, lexicon):
@@ -211,3 +211,57 @@ def test_refresh_formatting_keeps_text_and_ids(tmp_path, lexicon):
     assert out.roles[0].bullets[1].text == "Hand-edited bullet text"
     assert [b.source_id for b in out.all_bullets().values()] == [b.source_id for b in edited.all_bullets().values()]
     assert out.roles[0].bullets[0].bold == ["Splunk"]
+
+
+def test_one_line_role_headers_do_not_merge(tmp_path, lexicon, rules):
+    """'Company | Title | Dates' on one line, bullets under each: every header starts its own role."""
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("Jordan Lee")
+    doc.add_paragraph("jordan@example.com | Springfield, Ohio")
+    doc.add_paragraph("PROFESSIONAL EXPERIENCE")
+    headers = [
+        "Northwind Labs | Security Analyst | June 2023 - Present",
+        "Contoso | IT Support Intern | Jan 2022 - May 2023",
+        "Fabrikam | Help Desk Technician | 2021 - 2022",
+    ]
+    for header in headers:
+        doc.add_paragraph(header)
+        doc.add_paragraph(f"Triaged alerts for {header.split(' | ')[0]}", style="List Bullet")
+        doc.add_paragraph("Documented incidents in the ticketing system", style="List Bullet")
+    path = tmp_path / "one_line.docx"
+    doc.save(path)
+
+    roles = import_docx(path, lexicon, rules).master.roles
+    assert [r.title for r in roles] == headers
+    assert all(len(r.bullets) == 2 for r in roles)
+    assert all(r.company == "" for r in roles)
+
+
+def test_education_labelled_detail_lines_stay_with_their_school(tmp_path, lexicon, rules):
+    """'School - City<tab>Date', degree, then a bold 'Relevant Coursework:' line: two schools, one detail each."""
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("Jordan Lee")
+    doc.add_paragraph("jordan@example.com | Springfield, Ohio")
+    doc.add_paragraph("EDUCATION")
+    for school, degree, course in [
+        ("State University - Springfield, OH\tMay 2024", "Master of Science in Data Science", "Machine Learning, NLP"),
+        ("City College - Dayton, OH\tMay 2022", "Bachelor of Technology in IT", "Databases, Networks"),
+    ]:
+        p = doc.add_paragraph()
+        p.add_run(school).bold = True
+        doc.add_paragraph(degree)
+        p = doc.add_paragraph()
+        p.add_run("Relevant Coursework: ").bold = True
+        p.add_run(course)
+    path = tmp_path / "edu.docx"
+    doc.save(path)
+
+    edu = import_docx(path, lexicon, rules).master.education
+    assert len(edu) == 2
+    assert [len(e.details) for e in edu] == [1, 1]
+    assert edu[0].details[0].text.startswith("Relevant Coursework: Machine Learning")
+    assert edu[1].details[0].text.endswith("Databases, Networks")

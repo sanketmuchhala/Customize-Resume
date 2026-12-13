@@ -31,12 +31,13 @@ def master_hash(master: MasterResume) -> str:
     return hashlib.sha256(master.model_dump_json().encode("utf-8")).hexdigest()
 
 
-def _apply_selection(t: TailoredResume, master: MasterResume, matcher: Matcher) -> list[str]:
-    sel = select(master, matcher, t.missing_skills_review)
+def _apply_selection(t: TailoredResume, master: MasterResume, matcher: Matcher, settings: Settings) -> list[str]:
+    sel = select(master, matcher, t.missing_skills_review, settings=settings)
     t.role_ids, t.project_ids = sel.role_ids, sel.project_ids
     t.education_ids, t.certification_ids = sel.education_ids, sel.certification_ids
     t.skill_ids, t.skill_category_order = sel.skill_ids, sel.skill_category_order
     t.bullets = sel.bullets
+    t.policy_dropped_ids = sel.policy_dropped_ids
     return sel.ranked_terms
 
 
@@ -65,7 +66,7 @@ def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *
         model=llm.model, requirements=req, fit=fit_result,
         missing_skills_review=reviews, layout=master.layout,
     )
-    _apply_selection(t, master, matcher)
+    _apply_selection(t, master, matcher, settings)
     t.audit_report = AuditReport()
     t.audit_report.add("jd_hidden_text_removed", True,
                        f"{hidden_chars} characters of hidden markup removed" if hidden_chars else "none found")
@@ -93,7 +94,7 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
             *, allow_approved_in_bullets: bool = False) -> rw.RewriteOutcome:
     lexicon, rules = settings.lexicon(), settings.lint_rules()
     matcher = Matcher.from_requirements(t.requirements, lexicon)
-    ranked = _apply_selection(t, master, matcher)
+    ranked = _apply_selection(t, master, matcher, settings)
     approved = [i.term for i in approved_items(t)]
 
     outcome = rw.rewrite_bullets(
