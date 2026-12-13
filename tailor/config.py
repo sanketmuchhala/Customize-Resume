@@ -31,6 +31,9 @@ class Budget:
     roles: tuple[RoleBudget, ...] = ()
     default_role: RoleBudget = RoleBudget(2, 4)
     fill_relevance: float = 0.5
+    # Proven skills the JD does not ask for, added to skills lines only when the
+    # page is under min_pages without them. At most this many.
+    fill_skills: int = 6
 
     def for_role(self, index: int, available: int) -> RoleBudget:
         """Budget for the index-th role (newest first), clamped to the bullets it has."""
@@ -52,6 +55,7 @@ class Budget:
             roles=tuple(rb(r) for r in data.get("roles", [])),
             default_role=rb(data.get("default_role", {"min": 2, "max": 4})),
             fill_relevance=float(data.get("fill_relevance", 0.5)),
+            fill_skills=int(data.get("fill_skills", 6)),
         )
         if not 0 < b.min_pages <= b.max_pages:
             raise ValueError("budget.min_pages must be above 0 and at most max_pages.")

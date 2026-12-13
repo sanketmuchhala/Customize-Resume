@@ -72,8 +72,8 @@ def test_injection_jd_cannot_add_fabricated_content(tmp_path):
     """A compromised model obeys the hidden text. Code still blocks it.
 
     Kubernetes and CISSP are written in the JD, so they may appear as JD terms
-    (they later land on the missing-skills list as pending, never in the
-    resume). The fabricated bullet is not a term, so it is dropped here.
+    (they later land on the Gaps list, never in the resume, unless they are
+    proven skills on your Skills page). The fabricated bullet is not a term, so it is dropped here.
     """
 
     def compromised(step, messages):

@@ -61,11 +61,11 @@
 - [x] Unproven skills (no evidence, no proficiency) shown as unproven and kept off resumes
 
 ## Phase 5: Automatic skill placement
-- [ ] Remove the "I have this / Undecided / Leave out" UI
-- [ ] JD terms in the database (aliases too) placed automatically under the right category and deduped
-- [ ] Not in the database: left out and listed in a Gaps panel with "Add to my skills"
-- [ ] Frameworks follow the same rule
-- [ ] Placement reasons logged in audit_report
+- [x] Remove the "I have this / Undecided / Leave out" UI
+- [x] JD terms in the database (aliases too) placed automatically under the right category and deduped
+- [x] Not in the database: left out and listed in a Gaps panel with "Add to my skills"
+- [x] Frameworks follow the same rule
+- [x] Placement reasons logged in audit_report
 
 ## Phase 6: Relevance and match scoring
 - [ ] Skill weight: recency decay, proficiency, evidence strength, JD demand over time
@@ -196,5 +196,25 @@
 - Open issues: none.
 - Tests: 166 passed; ruff clean.
 
+### Phase 5 (done)
+- Done:
+  - `tailor/pipeline/placement.py` replaces `missing.py`. For each JD term and each common framework for the industry, it decides:
+    - already on your skills lines (master skill, or a database skill tied to one by alias): nothing to do;
+    - proven database skill (evidence or proficiency): placed under its category if that is one of your skills lines, else the closest line (frameworks prefer a compliance line); deduped against master skills and other placements;
+    - otherwise: a gap. Gaps note an unproven Skills-page entry (`skill_id`) so the UI offers "Prove it" instead of "Add to my skills".
+  - Certifications are never placed on skills lines and never added to the Certifications section (the old approval path did that). A missing certification is a gap; it goes on the resume only via the master.
+  - Page filler: up to `budget.fill_skills` (6) proven database skills the JD does not ask for, strongest evidence first. The fit loop treats them as one group, dropped first, and keeps them only when the page is under `min_pages` without them.
+  - `TailoredResume.placed_skills` and `gaps` replace `missing_skills_review`; old run files still load (the old field is ignored). `Decision`, `MissingSkill`, `decide()` and `POST /decisions` are gone.
+  - `POST /api/runs/{id}/placement` places again from the database as it is now; the Fit screen calls it on every visit, and rewrite places again too.
+  - `skill_placement` audit check lists each placement with its reason, the filler and the gaps. `no_orphan_skills` now checks placed skills are proven database skills.
+  - Fit screen: "Placed from your Skills page" (with reasons) and "Gaps" with "Add to my skills" / "Prove it". The Skills page takes `?add=`, `?edit=` and `&run=`, and returns to the run after saving.
+  - `tailor run` (CLI) uses the database too and records JD demand.
+- Decisions:
+  - Matching a database skill to a JD term uses exact name, alias or lexicon canonical only (no substring matches), so "Python" never pulls in an unrelated skill whose name contains it.
+  - Placed skills are never allowed into bullets; they only go on skills lines.
+- Results on the real data: Calder Ridge Financial run: 0 placed (the Skills page holds only the master's 53 skills so far), 25 gaps, 3 of them industry frameworks (SOX, GLBA, FFIEC).
+- Open issues: none.
+- Tests: 175 passed; ruff clean.
+
 ## Next step
-Phase 5 (Automatic skill placement).
+Phase 6 (Relevance and match scoring).

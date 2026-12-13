@@ -147,6 +147,7 @@ def cmd_linefit(args) -> int:
 
 def cmd_run(args) -> int:
     """Whole pipeline for one JD, without the UI. Missing skills are left unapproved."""
+    from tailor.db import SkillsDB, evidence_items
     from tailor.llm.base import CachedLLM
     from tailor.llm.openrouter import make_provider
     from tailor.pipeline import run as pipeline
@@ -158,11 +159,15 @@ def cmd_run(args) -> int:
     master = store.load_master()
     jd = Path(args.jd).read_text(encoding="utf-8")
     llm = CachedLLM(make_provider(s), s.cache_dir)
-    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role)
+    db = SkillsDB(s.db)
+    db.seed_from_master(master, s.lexicon())
+    known = db.known(set(evidence_items(master)))
+    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role, known=known)
     store.save_run(t, master, jd)
-    print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.missing_skills_review)} missing skills "
-          f"left unapproved")
-    pipeline.rewrite(t, master, llm, s)
+    db.record_demand(t.run_id, t.requirements.all_terms(), s.lexicon())
+    print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.placed_skills)} skill(s) placed from your "
+          f"Skills page, {len(t.gaps)} gap(s) left out")
+    pipeline.rewrite(t, master, llm, s, known=known)
     t.dropped_ids = []
     _, m, d = store.load_run(t.run_id)
     res = export(t, m, s, d, basename=export_basename(m, t))

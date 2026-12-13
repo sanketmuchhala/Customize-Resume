@@ -20,6 +20,7 @@ from sqlalchemy import JSON, DateTime, Integer, String, Text, create_engine, sel
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from tailor.models import MasterResume
+from tailor.pipeline.placement import KnownSkill
 from tailor.validate.lexicon import Lexicon
 
 Proficiency = Literal["learning", "working", "strong"]
@@ -230,6 +231,18 @@ class SkillsDB:
             rows = [r for r in rows if key in loose(r.name) or key in loose(r.canonical)
                     or any(key in loose(a) for a in r.aliases or []) or key in loose(r.notes or "")]
         return rows
+
+    def known(self, valid_ids: set[str]) -> list[KnownSkill]:
+        """Every skill as plain data for the pipeline. valid_ids: evidence_items(master) keys."""
+        out = []
+        for r in self.all():
+            status, why = status_of(r, valid_ids)
+            out.append(KnownSkill(
+                id=r.id, name=r.name, category=r.category, canonical=r.canonical,
+                aliases=tuple(r.aliases or []), proven=status == "proven",
+                on_master=bool(r.master_id and r.master_id in valid_ids), why=why,
+                evidence=sum(1 for e in r.evidence or [] if e in valid_ids)))
+        return out
 
     def categories(self) -> list[str]:
         return sorted({r.category for r in self.all()})

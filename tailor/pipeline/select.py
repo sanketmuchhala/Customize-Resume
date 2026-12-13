@@ -2,7 +2,8 @@
 
 Roles stay in date order. Bullets inside each role, projects, skills, and
 skills lines are ordered by relevance. Skills are deduplicated, and every
-skill in the output must come from the master resume or your approvals.
+skill in the output must come from the master resume or be a proven skill
+from the Skills database (see placement.py).
 """
 
 from __future__ import annotations
@@ -13,10 +14,9 @@ from dataclasses import dataclass, field
 from tailor.config import Budget
 from tailor.models import (
     BulletStatus,
-    Decision,
     Issue,
     MasterResume,
-    MissingSkill,
+    PlacedSkill,
     TailoredBullet,
 )
 from tailor.pipeline.match import (
@@ -27,8 +27,6 @@ from tailor.pipeline.match import (
     score_projects,
     score_skills,
 )
-
-_COMPLIANCE_HINTS = ("compliance", "grc", "governance", "risk", "framework", "standard")
 
 
 def _loose(text: str) -> str:
@@ -51,26 +49,7 @@ class Selection:
     optional_ids: list[str] = field(default_factory=list)
 
 
-def place_approved(item: MissingSkill, master: MasterResume) -> str:
-    """Pick the skills line an approved item belongs on. The user can change it."""
-    cats = [c for c in master.order.skill_categories if c not in master.order.pinned_last]
-    if not cats:
-        return master.order.skill_categories[0] if master.order.skill_categories else "Skills"
-    if item.kind == "framework":
-        for c in cats:
-            if any(h in c.lower() for h in _COMPLIANCE_HINTS):
-                return c
-    words = set(_loose(item.term).split())
-    best, best_overlap = cats[0], 0
-    for c in cats:
-        text = " ".join([c] + [s.name for s in master.skills if s.category == c])
-        overlap = len(words & set(_loose(text).split()))
-        if overlap > best_overlap:
-            best, best_overlap = c, overlap
-    return best
-
-
-def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill],
+def select(master: MasterResume, matcher: Matcher, placed: list[PlacedSkill] | None = None,
            budget: Budget | None = None) -> Selection:
     sel = Selection()
     bullet_scores = score_bullets(master, matcher)
@@ -133,15 +112,14 @@ def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill],
     for s in kept:
         by_cat.setdefault(s.category, []).append(s.source_id)
 
-    approved = [r for r in reviews if r.decision == Decision.approved and r.kind != "certification"]
-    for r in approved:
-        r.category = r.category or place_approved(r, master)
+    placed = placed or []
+    asked = [p for p in placed if p.suggested_by != "fill"]
 
     def cat_score(c: str) -> float:
         best = max((sel.skill_scores[sid] for sid in by_cat.get(c, [])), default=0.0)
-        return best + sum(0.5 for r in approved if r.category == c)
+        return best + sum(0.5 for p in asked if p.category == c)
 
-    cats = [c for c in master.order.skill_categories if c in by_cat or any(r.category == c for r in approved)]
+    cats = [c for c in master.order.skill_categories if c in by_cat or any(p.category == c for p in placed)]
     pinned = [c for c in cats if c in master.order.pinned_last]
     free = [c for c in cats if c not in pinned]
     master_pos = {c: i for i, c in enumerate(master.order.skill_categories)}
@@ -150,7 +128,7 @@ def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill],
     sel.skill_ids = [sid for c in sel.skill_category_order for sid in by_cat.get(c, [])]
 
     # Terms worth bolding, most relevant first: master skill names that match the JD,
-    # then approved items.
+    # then database skills placed for this JD.
     ranked: list[str] = []
     for r in sorted(matcher.requirements, key=lambda r: -r.weight):
         for s in master.skills:
@@ -159,21 +137,21 @@ def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill],
                     if matcher.in_text(r, name) or _loose(name) == _loose(r.term):
                         if name not in ranked:
                             ranked.append(name)
-    ranked += [r.term for r in approved if r.term not in ranked]
+    ranked += [p.name for p in asked if p.name not in ranked]
     sel.ranked_terms = ranked
     return sel
 
 
-def orphan_issues(master: MasterResume, skill_ids: list[str], reviews: list[MissingSkill],
-                  extra_terms: list[str]) -> list[Issue]:
-    """Every skill shown must be a master skill or an approved item."""
+def orphan_issues(master: MasterResume, skill_ids: list[str], placed: list[PlacedSkill],
+                  proven_ids: set[int]) -> list[Issue]:
+    """Every skill shown must be a master skill or a proven Skills-database skill."""
     issues: list[Issue] = []
     master_ids = {s.source_id for s in master.skills}
-    approved = {r.term.lower() for r in reviews if r.decision == Decision.approved}
     for sid in skill_ids:
         if sid not in master_ids:
             issues.append(Issue(code="orphan_skill", message=f'Skill id "{sid}" is not in the master resume.'))
-    for term in extra_terms:
-        if term.lower() not in approved:
-            issues.append(Issue(code="orphan_skill", message=f'"{term}" is listed but was never approved.'))
+    for p in placed:
+        if p.skill_id not in proven_ids:
+            issues.append(Issue(code="orphan_skill",
+                                message=f'"{p.name}" is not a proven skill on your Skills page.'))
     return issues

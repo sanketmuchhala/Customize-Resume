@@ -2,6 +2,8 @@
 
 Content is arranged as one removal order, from the fullest version down:
 
+0. page-filler skills (proven skills the JD does not ask for), all together.
+   They stay only when the page is under budget.min_pages without them.
 1. project and lab bullets, lowest relevance first (a project keeps one bullet
    until it is the cheapest thing left, then goes as a whole)
 2. optional role bullets (above the role's minimum, such as a third role's 4th)
@@ -60,8 +62,11 @@ def _drop_candidates(t: TailoredResume, master: MasterResume, settings: Settings
     for b in live:
         by_parent.setdefault(b.parent_id, []).append(b)
 
-    PROJECTS, OPTIONAL, EDUCATION = 0.0, 1000.0, 2000.0
+    FILL, PROJECTS, OPTIONAL, EDUCATION = -1000.0, 0.0, 1000.0, 2000.0
     out: list[tuple[float, list[str]]] = []
+    fill = [p.key for p in t.placed_skills if p.suggested_by == "fill" and p.key not in dropped]
+    if fill:
+        out.append((FILL, fill))
     for pid in t.project_ids:
         if pid in dropped:
             continue
@@ -156,15 +161,21 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
         fill = probes[k][0]
         return fill is None or fill.pages <= settings.max_pages
 
-    # Find the fewest drops that fit. Usually 0 does. Otherwise try 1, 2, 4, ... in one
-    # batch, then narrow the gap with a few evenly spaced points per batch.
-    probe([0])
-    best, n = 0, len(sequence)
-    if not fits(0) and n:
-        ladder = sorted({min(2 ** i, n) for i in range(n.bit_length() + 1)})
+    # Filler skills (step 0) stay only when the page is short without them.
+    has_fill = bool(sequence) and all(i.startswith("dbskill:") for i in sequence[0])
+    start = 1 if has_fill else 0
+    probe([0, 1] if has_fill else [0])
+    best, n = start, len(sequence)
+    if has_fill and fits(1):
+        short = probes[1][0] is not None and probes[1][0].units < settings.budget.min_pages
+        best = 0 if short and fits(0) else 1
+    # Otherwise find the fewest drops that fit. Usually none are needed. If not, try
+    # 1, 2, 4, ... more in one batch, then narrow the gap a few points per batch.
+    elif not fits(start) and n > start:
+        ladder = sorted({min(start + 2 ** i, n) for i in range(n.bit_length() + 1)})
         probe(ladder)
         hi = next((k for k in ladder if fits(k)), n)
-        lo = max([0] + [k for k in ladder if k < hi])
+        lo = max([start] + [k for k in ladder if k < hi])
         while hi - lo > 1:
             step = max(1, (hi - lo) // 4)
             points = list(range(lo + step, hi, step))[:3]
@@ -207,7 +218,7 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
         b = settings.budget
         if fill.units >= b.min_pages:
             detail = f"{fill.units:.2f} pages (minimum {b.min_pages:g}, target {b.max_pages})"
-        elif best == 0:
+        elif best <= start:
             detail = (f"{fill.units:.2f} pages, under the {b.min_pages:g} minimum: every relevant item "
                       "in your master is already on the page. Add more to your master to fill it.")
         else:

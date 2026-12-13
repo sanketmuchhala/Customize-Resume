@@ -1,5 +1,5 @@
-# Industry frameworks that may be suggested on the Fit screen.
-# These are suggestions only. Nothing here reaches a resume unless you approve it.
+# Frameworks common in each industry. A framework here reaches a resume only when
+# it is a proven skill on your Skills page; otherwise it is listed as a gap.
 
 [industries]
 finance = ["PCI DSS", "SOX", "GLBA", "FFIEC", "NIST CSF"]

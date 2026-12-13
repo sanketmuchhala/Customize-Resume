@@ -40,6 +40,10 @@ roles = [
 # Roles past the list above.
 default_role = { min = 2, max = 4 }
 fill_relevance = 0.5
+# Proven skills from the Skills page that this JD does not ask for. They go on
+# the skills lines only when the page is under min_pages without them, and they
+# are the first thing removed when space runs out.
+fill_skills = 6
 
 [export]
 # Written into the PDF and docx title. "{name}" is replaced with your name.

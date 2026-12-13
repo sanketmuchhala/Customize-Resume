@@ -16,7 +16,6 @@ from docx.oxml.ns import qn
 from docxtpl import DocxTemplate
 
 from tailor.models import (
-    Decision,
     FitResult,
     JobRequirements,
     MasterResume,
@@ -171,7 +170,7 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
             out.append({"v": key, "segs": segments(b.final_text, sb, si, b.bold_terms, italic)})
         return out
 
-    approved = [i for i in t.missing_skills_review if i.decision == Decision.approved]
+    placed = [p for p in t.placed_skills if p.key not in dropped]
     ctx: dict = {"show": {}}
 
     # Summary
@@ -193,7 +192,7 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
     lines = []
     for cat in t.skill_category_order:
         chosen = [skills_by_id[sid] for sid in t.skill_ids if skills_by_id[sid].category == cat]
-        extra = [i.term for i in approved if i.category == cat and i.kind != "certification"]
+        extra = [p.name for p in placed if p.category == cat]
         if not chosen and not extra:
             continue
         v = meta.skills.get(cat)
@@ -267,9 +266,6 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
         if c.date:
             segs += segments(c.date, False, True)
         out_certs.append({"v": f"cert.{n}", "segs": segs})
-    for item in approved:
-        if item.kind == "certification":
-            out_certs.append({"v": "cert.0", "segs": segments(item.term, True, False)})
     ctx["certifications"] = out_certs
     ctx["show"]["certifications"] = bool(out_certs)
 

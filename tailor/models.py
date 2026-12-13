@@ -293,19 +293,30 @@ class AuditReport(BaseModel):
 # ---------- Tailored output ----------
 
 
-class Decision(str, Enum):
-    pending = "pending"
-    approved = "approved"
-    rejected = "rejected"
+class PlacedSkill(BaseModel):
+    """A proven Skills-database skill put on a skills line for this run."""
+
+    skill_id: int  # row in the Skills database
+    name: str
+    category: str  # the master skills line it goes on
+    term: str | None = None  # the JD term or framework it answers; None for page filler
+    suggested_by: Literal["jd", "industry", "fill"] = "jd"
+    reason: str = ""
+
+    @property
+    def key(self) -> str:
+        """Id used in dropped_ids and excluded_ids."""
+        return f"dbskill:{self.skill_id}"
 
 
-class MissingSkill(BaseModel):
+class Gap(BaseModel):
+    """A JD term (or common industry framework) left out: not proven anywhere you keep skills."""
+
     term: str
     kind: Literal["skill", "tool", "framework", "certification", "keyword"] = "skill"
     suggested_by: Literal["jd", "industry"] = "jd"
-    decision: Decision = Decision.pending
-    # Skills line an approved item is listed under. Set when approved; editable.
-    category: str | None = None
+    reason: str = ""
+    skill_id: int | None = None  # set when the Skills page has it, but unproven
 
 
 class BulletStatus(str, Enum):
@@ -348,13 +359,15 @@ class TailoredResume(BaseModel):
     model: str
     requirements: JobRequirements
     fit: FitResult
-    missing_skills_review: list[MissingSkill] = []
+    # Skills from the Skills database placed on skills lines, and what is still missing.
+    placed_skills: list[PlacedSkill] = []
+    gaps: list[Gap] = []
     # Selected content in output order; every entry keeps its source_id.
     role_ids: list[str] = []
     project_ids: list[str] = []
     education_ids: list[str] = []
     certification_ids: list[str] = []
-    skill_ids: list[str] = []  # master skills, in output order
+    skill_ids: list[str] = []  # master skills, in output order (placed_skills follow them)
     skill_category_order: list[str] = []  # skills lines, in output order
     bullets: list[TailoredBullet] = []
     layout: LayoutTokens

@@ -10,7 +10,9 @@ const STATUS = {
   unproven: ["warn", "Unproven"],
 };
 
-export async function render(view, prefill) {
+// opts (from the link, e.g. a run's Gaps panel): { add, category, edit, run }.
+// With run set, saving goes back to that run's Fit screen, which places skills again.
+export async function render(view, opts = {}) {
   let q = "", category = "", status = "";
   let data = await api("/api/skills");
   const list = h("div.skill-groups");
@@ -141,7 +143,11 @@ export async function render(view, prefill) {
         };
         const out = await withBusy(save, "Saving", () => api(skill ? `/api/skills/${skill.id}` : "/api/skills",
           { method: skill ? "PUT" : "POST", body }));
-        if (out) { dlg.close(); toast(skill ? "Saved" : `Added ${out.name}`); reload(); }
+        if (out) {
+          dlg.close(); toast(skill ? "Saved" : `Added ${out.name}`);
+          if (opts.run) { location.hash = `#/run/${opts.run}/fit`; return; }
+          reload();
+        }
       } },
         h("div.dlg-head", h("h2", skill ? `Edit ${skill.name}` : "Add a skill")),
         h("div.dlg-body",
@@ -199,5 +205,10 @@ export async function render(view, prefill) {
     h("div.card.flat.toolbar.skills-toolbar", h("div.row", search, catSel, statusSel, h("span.spacer"), count)),
     list);
   draw();
-  if (prefill && prefill.name) openForm(null, prefill);
+  if (opts.edit) {
+    const skill = data.skills.find(x => String(x.id) === opts.edit);
+    if (skill) openForm(skill); else toast("That skill is no longer on your Skills page.", "bad");
+  } else if (opts.add) {
+    openForm(null, { name: opts.add, category: opts.category });
+  }
 }

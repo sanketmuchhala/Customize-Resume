@@ -106,20 +106,25 @@ def test_run_needs_a_master(env):
     assert r.status_code == 400
 
 
-def test_fit_decide_rewrite_review(env):
+def test_fit_placement_rewrite_review(env):
     client, _, _ = env
     setup_master(client)
     run = new_run(client)
     rid = run["run_id"]
     assert run["fit"]["score"] > 0
-    terms = {i["term"]: i for i in run["missing_skills_review"]}
-    assert terms["Kubernetes"]["decision"] == "pending"
+    assert "decisions" not in {r.path.rsplit("/", 1)[-1] for r in client.app.routes}
+    gaps = {g["term"]: g for g in run["gaps"]}
+    assert "Kubernetes" in gaps and run["placed_skills"] == []
 
-    r = client.post(f"/api/runs/{rid}/decisions", json={"decisions": {"Kubernetes": "approved",
-                                                                       "PCI DSS": "rejected"}})
-    items = {i["term"]: i for i in r.json()["missing_skills_review"]}
-    assert items["Kubernetes"]["decision"] == "approved" and items["Kubernetes"]["category"]
-    assert items["PCI DSS"]["decision"] == "rejected"
+    # Adding a gap to your skills (with proof) places it on the next placement.
+    made = client.post("/api/skills", json={"name": "Kubernetes", "category": "Development",
+                                            "proficiency": "working"})
+    assert made.status_code == 200, made.text
+    r = client.post(f"/api/runs/{rid}/placement").json()
+    assert [(p["name"], p["category"]) for p in r["placed_skills"]] == [("Kubernetes", "Development")]
+    assert "Kubernetes" not in {g["term"] for g in r["gaps"]}
+    placement = next(c for c in r["audit_report"]["checks"] if c["check"] == "skill_placement")
+    assert "Kubernetes" in placement["detail"]
 
     t = client.post(f"/api/runs/{rid}/rewrite").json()
     changed = [b for b in t["bullets"] if b["status"] == "rewritten"]

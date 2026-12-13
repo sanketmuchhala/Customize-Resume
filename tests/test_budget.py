@@ -18,6 +18,7 @@ from tailor.llm.fake import FakeProvider
 from tailor.models import JobRequirements
 from tailor.pipeline import run
 from tailor.pipeline.match import Matcher
+from tailor.pipeline.placement import KnownSkill
 from tailor.pipeline.select import select
 from tailor.render.fit import drop_sequence, export, role_counts
 from tailor.validate.lexicon import Lexicon
@@ -82,11 +83,22 @@ def extractor(step, messages):
     return {"tools": ["Splunk", "Python", "Kubernetes"], "frameworks": ["PCI DSS"]}
 
 
-def tailored(master, settings):
+def tailored(master, settings, known=()):
     llm = CachedLLM(FakeProvider({"extract": extractor, "rewrite": identity}), None)
-    t = run.analyze(master, CLEAN_JD, llm, settings)
-    run.rewrite(t, master, llm, settings)
+    t = run.analyze(master, CLEAN_JD, llm, settings, known=known)
+    run.rewrite(t, master, llm, settings, known=known)
     return t
+
+
+# Proven on the Skills page, but the JD above does not ask for them: page filler.
+FILLER = [KnownSkill(901, "Terraform", "Development", proven=True, evidence=2),
+          KnownSkill(902, "Ansible", "Development", proven=True, evidence=1)]
+
+
+def docx_text(path) -> str:
+    from docx import Document
+
+    return "\n".join(p.text for p in Document(str(path)).paragraphs)
 
 
 def counts_by_title(t, master):
@@ -146,7 +158,34 @@ def test_removal_order_projects_first_then_optional_and_never_below_minimum(tmp_
     assert not required & set(flat)
 
 
+def test_page_filler_skills_are_the_first_thing_removed(tmp_path, lexicon):
+    master = import_docx(build(tmp_path / "m.docx", three_roles(), extra_projects=3), lexicon).master
+    t = tailored(master, load_settings(), FILLER)
+    assert [p.suggested_by for p in t.placed_skills] == ["fill", "fill"]
+    seq = drop_sequence(t, master, load_settings())
+    assert seq[0] == ["dbskill:901", "dbskill:902"]
+    assert not any(i.startswith("dbskill:") for group in seq[1:] for i in group)
+
+
 # ---------- rendered PDFs ----------
+
+
+@pytest.mark.libreoffice
+def test_page_filler_is_used_only_when_page_two_is_short(tmp_path, lexicon):
+    settings = load_settings()
+    short = import_docx(build(tmp_path / "s.docx", three_roles(), extra_projects=0), lexicon).master
+    t = tailored(short, settings, FILLER)
+    res = export(t, short, settings, tmp_path / "short")
+    assert res.fill < settings.budget.min_pages  # short even with everything
+    assert not any(i.startswith("dbskill:") for i in t.dropped_ids)
+    assert "Terraform" in docx_text(res.docx) and "Ansible" in docx_text(res.docx)
+
+    full = import_docx(build(tmp_path / "f.docx", three_roles(), extra_projects=9), lexicon).master
+    t = tailored(full, settings, FILLER)
+    res = export(t, full, settings, tmp_path / "full")
+    assert res.fill >= settings.budget.min_pages
+    assert {"dbskill:901", "dbskill:902"} <= set(t.dropped_ids)
+    assert "Terraform" not in docx_text(res.docx)
 
 
 @pytest.mark.libreoffice
