@@ -64,9 +64,9 @@ Phase record: complete on `feature/v2-phase-01` and merged into `feature/v2`. `m
 - [x] Keep original source text when no valid rewrite can be produced, while marking export invalid until the content is resolved.
 - [x] Show measured pixel/point width, available width, utilization, and line count in Review.
 - [x] Test rejection of two-line bullets and successful grounded tightening of an over-wide bullet.
-- [ ] Run the full test suite and merge `feature/v2-phase-02` into `feature/v2`.
+- [x] Run the full test suite and merge `feature/v2-phase-02` into `feature/v2`.
 
-Phase record: implementation complete on `feature/v2-phase-02`. Pillow resolves exact font families through fontconfig or local font directories. DOCX left/right/hanging indentation is captured, including inherited paragraph styles. Width estimates include bold-term deltas and usable paragraph width. PDF layout extraction supplies authoritative visual line counts, with the shortest matching line span chosen to avoid prior-paragraph false matches. Review shows estimated or actual lines, width, capacity, and utilization. Tests: `142 passed, 1 skipped`. Open issue: actual Sanket font-metric and PDF verification still needs Calibri. Merge pending.
+Phase record: complete on `feature/v2-phase-02` and merged into `feature/v2`. Pillow resolves exact font families through fontconfig or local font directories. DOCX left/right/hanging indentation is captured, including inherited paragraph styles. Width estimates include bold-term deltas and usable paragraph width. PDF layout extraction supplies authoritative visual line counts, with the shortest matching line span chosen to avoid prior-paragraph false matches. Review shows estimated or actual lines, width, capacity, and utilization. Tests: `142 passed, 1 skipped`. Open issue: actual Sanket font-metric and PDF verification still needs Calibri.
 
 ## Phase 3: Left-aligned single-column layout
 
@@ -189,6 +189,7 @@ Phase record: not started.
 | --- | --- | --- | --- |
 | Setup | `feature/v2` created | 137 passed, 1 skipped after portable fixtures | Included in Phase 1 |
 | Phase 1 | `feature/v2-phase-01` merged | 140 passed, 1 skipped | `390c8fe` and phase merge |
+| Phase 2 | `feature/v2-phase-02` merged | 142 passed, 1 skipped | `2a6737d` and phase merge |
 
 ## Open issues
 
