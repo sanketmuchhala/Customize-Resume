@@ -103,9 +103,9 @@ Phase record: complete on `feature/v2-phase-04` and merged into `feature/v2`. SQ
 - [x] Open a prefilled skill form from each gap without adding anything automatically.
 - [x] Log a one-line placement reason for every decision in `audit_report`.
 - [x] Test aliases, frameworks, deduplication, gaps, unknown categories, and audit reasons.
-- [ ] Run the full test suite and merge `feature/v2-phase-05` into `feature/v2`.
+- [x] Run the full test suite and merge `feature/v2-phase-05` into `feature/v2`.
 
-Phase record: implementation complete on `feature/v2-phase-05`. New API and CLI runs use only eligible database records. Stable `db.N` source IDs travel with tailored JSON, and the renderer resolves them without modifying master JSON. Alias matching covers skills, tools, frameworks, and other structured terms. AI category choices are restricted to known categories with deterministic fallback. Unknown and unproven terms become Gaps; their buttons only prefill the Skills form. Manual decisions endpoints and controls are removed, and every placement/gap has a named audit check. Tests: `148 passed, 1 skipped`. Merge pending.
+Phase record: complete on `feature/v2-phase-05` and merged into `feature/v2`. New API and CLI runs use only eligible database records. Stable `db.N` source IDs travel with tailored JSON, and the renderer resolves them without modifying master JSON. Alias matching covers skills, tools, frameworks, and other structured terms. AI category choices are restricted to known categories with deterministic fallback. Unknown and unproven terms become Gaps; their buttons only prefill the Skills form. Manual decisions endpoints and controls are removed, and every placement/gap has a named audit check. Tests: `148 passed, 1 skipped`.
 
 ## Phase 6: Explainable relevance and match scoring
 
@@ -192,7 +192,7 @@ Phase record: not started.
 | Phase 2 | `feature/v2-phase-02` merged | 142 passed, 1 skipped | `2a6737d` and phase merge |
 | Phase 3 | `feature/v2-phase-03` merged | 143 passed, 1 skipped | `a613b9b` and phase merge |
 | Phase 4 | `feature/v2-phase-04` merged | 147 passed, 1 skipped | `a1643a6` and phase merge |
-| Phase 5 | `feature/v2-phase-05` implementation | 148 passed, 1 skipped | Pending |
+| Phase 5 | `feature/v2-phase-05` merged | 148 passed, 1 skipped | `4a96c1a` and phase merge |
 
 ## Open issues
 
