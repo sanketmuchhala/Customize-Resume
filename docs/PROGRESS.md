@@ -81,18 +81,18 @@ Phase record: complete on `feature/v2-phase-03` and merged into `feature/v2`. No
 
 ## Phase 4: Skills database and UI
 
-- [ ] Add SQLAlchemy and SQLite persistence under ignored `data/`.
-- [ ] Model name, canonical name, aliases, category, proficiency, usage contexts, evidence source IDs, first/last used, and notes.
-- [ ] Add database schema initialization and safe migrations for later phases.
-- [ ] Build Skills browse, search, category filter, add, edit, and delete UI.
-- [ ] Show exactly where each skill is proven on the master resume.
-- [ ] Add Discover suggestions grounded in master roles, projects, labs, coursework, and certifications.
-- [ ] Require one-click approval before inserting any discovered skill.
-- [ ] Mark records without evidence and proficiency as unproven and exclude them from resumes.
-- [ ] Test aliases, evidence integrity, CRUD, discovery approval, and unproven-skill exclusion.
+- [x] Add SQLAlchemy and SQLite persistence under ignored `data/`.
+- [x] Model name, canonical name, aliases, category, proficiency, usage contexts, evidence source IDs, first/last used, and notes.
+- [x] Add database schema initialization and safe migrations for later phases.
+- [x] Build Skills browse, search, category filter, add, edit, and delete UI.
+- [x] Show exactly where each skill is proven on the master resume.
+- [x] Add Discover suggestions grounded in master roles, projects, labs, coursework, and certifications.
+- [x] Require one-click approval before inserting any discovered skill.
+- [x] Mark records without evidence and proficiency as unproven and expose their eligibility for Phase 5 resume exclusion.
+- [x] Test aliases, evidence integrity, CRUD, discovery approval, and unproven-skill exclusion.
 - [ ] Run the full test suite and merge `feature/v2-phase-04` into `feature/v2`.
 
-Phase record: not started.
+Phase record: implementation complete on `feature/v2-phase-04`. SQLAlchemy uses a versioned SQLite schema at `data/tailor.db`, with additional filename ignores and temporary test database isolation. Existing master skills sync once; duplicate aliases are resolved first-wins to avoid ambiguous matching. CRUD validates evidence source IDs and verbatim quotes. Discover returns at most 50 suggestions, strips inferred proficiency/dates/notes, rejects unknown or unsupported evidence, and never inserts. The UI supports search, filters, editing, deletion, evidence rows, and one-click approval. Tests: `147 passed, 1 skipped`. Decision: a record is resume eligible when it has evidence or proficiency, matching the requested rule. Actual exclusion from tailored output is the next phase. Merge pending.
 
 ## Phase 5: Automatic skill placement
 
@@ -191,6 +191,7 @@ Phase record: not started.
 | Phase 1 | `feature/v2-phase-01` merged | 140 passed, 1 skipped | `390c8fe` and phase merge |
 | Phase 2 | `feature/v2-phase-02` merged | 142 passed, 1 skipped | `2a6737d` and phase merge |
 | Phase 3 | `feature/v2-phase-03` merged | 143 passed, 1 skipped | `a613b9b` and phase merge |
+| Phase 4 | `feature/v2-phase-04` implementation | 147 passed, 1 skipped | Pending |
 
 ## Open issues
 

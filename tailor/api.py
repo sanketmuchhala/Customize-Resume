@@ -21,6 +21,9 @@ from pydantic import BaseModel, Field
 
 from tailor import ROOT
 from tailor.config import Settings, load_settings
+from tailor.db import Database
+from tailor.db.discover import discover_skills
+from tailor.db.skills import SkillInput, SkillStore, master_sources
 from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.llm.base import CachedLLM, LLMError
 from tailor.models import BulletStatus, Decision, MasterResume
@@ -94,6 +97,10 @@ def create_app(settings: Settings | None = None,
     app.state.settings = settings
     app.state.llm_factory = llm_factory or _default_llm_factory
     store = Store(settings.master_json, settings.runs_dir)
+    skills = SkillStore(Database(settings.database_path or settings.runs_dir.parent / "tailor.db"))
+    app.state.skill_store = skills
+    if store.has_master():
+        skills.sync_master(store.load_master())
 
     def llm() -> CachedLLM:
         try:
@@ -184,6 +191,7 @@ def create_app(settings: Settings | None = None,
     def put_master(master: MasterResume):
         from_import = not store.has_master()  # first save of a draft brings its layout
         warnings = store.save_master(master, from_import=from_import)
+        skills.sync_master(master)
         return {"saved": True, "warnings": warnings}
 
     @app.post("/api/master/import")
@@ -220,8 +228,45 @@ def create_app(settings: Settings | None = None,
     def accept_draft():
         draft = store.load_draft()
         warnings = store.save_master(draft, from_import=True)
+        skills.sync_master(draft)
         store.draft_json.unlink(missing_ok=True)
         return {"saved": True, "warnings": warnings}
+
+    # ----- skills -----
+    @app.get("/api/skills")
+    def list_skills(q: str = "", category: str = ""):
+        master = store.load_master()
+        return {
+            "skills": skills.list(q, category),
+            "sources": {source_id: values["label"] for source_id, values in master_sources(master).items()},
+            "categories": skills.categories(),
+        }
+
+    @app.post("/api/skills")
+    def create_skill(body: SkillInput):
+        try:
+            return skills.create(body, store.load_master())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.put("/api/skills/{skill_id}")
+    def update_skill(skill_id: int, body: SkillInput):
+        try:
+            return skills.update(skill_id, body, store.load_master())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.delete("/api/skills/{skill_id}")
+    def delete_skill(skill_id: int):
+        try:
+            skills.delete(skill_id)
+            return {"deleted": skill_id}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/skills/discover")
+    def discover():
+        return discover_skills(llm(), store.load_master(), skills)
 
     # ----- runs -----
     @app.get("/api/runs")

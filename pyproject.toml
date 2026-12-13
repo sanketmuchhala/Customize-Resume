@@ -16,6 +16,7 @@ dependencies = [
     "docxtpl>=0.19",
     "pypdfium2>=4.30",
     "pillow>=11",
+    "sqlalchemy>=2.0",
 ]
 
 [project.scripts]
