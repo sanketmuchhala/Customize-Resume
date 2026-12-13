@@ -20,7 +20,7 @@ export async function render(view, runId) {
 
   if (!rewritten) {
     mount(view, stepper(runId, "review"), pageHead("Review bullets"),
-      emptyState("Not rewritten yet", "Decide on the missing skills first, then run the rewrite.",
+      emptyState("Not rewritten yet", "Review the match and gaps, then run the rewrite.",
         h("a.btn.primary", { href: `#/run/${runId}/fit` }, "Go to fit")));
     return;
   }

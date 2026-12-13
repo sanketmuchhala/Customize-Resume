@@ -338,6 +338,19 @@ class TailoredBullet(BaseModel):
     issues: list[Issue] = []
 
 
+class SkillGap(BaseModel):
+    term: str
+    kind: str
+    reason: str
+
+
+class SkillPlacement(BaseModel):
+    source_id: str
+    term: str
+    category: str
+    reason: str
+
+
 class FitResult(BaseModel):
     score: float = 0.0  # 0 to 100
     matched: list[str] = []
@@ -357,7 +370,10 @@ class TailoredResume(BaseModel):
     model: str
     requirements: JobRequirements
     fit: FitResult
-    missing_skills_review: list[MissingSkill] = []
+    missing_skills_review: list[MissingSkill] = []  # legacy runs only
+    gaps: list[SkillGap] = []
+    skill_placements: list[SkillPlacement] = []
+    database_skills: list[Skill] = []
     # Selected content in output order; every entry keeps its source_id.
     role_ids: list[str] = []
     project_ids: list[str] = []

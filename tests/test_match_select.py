@@ -1,4 +1,4 @@
-"""Matching, fit score, missing skills, and selection."""
+"""Matching, fit score, skill placement, and selection."""
 
 import pytest
 
