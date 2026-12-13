@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime, timezone
 
 from tailor.config import Settings
+from tailor.db.jobs import JobStore
 from tailor.db.skills import SkillStore
 from tailor.llm.base import CachedLLM
 from tailor.models import (
@@ -26,6 +27,7 @@ from tailor.pipeline.match import Matcher, fit
 from tailor.pipeline.missing import missing_skills
 from tailor.pipeline.select import orphan_issues, select
 from tailor.pipeline.skills import resolve_placements
+from tailor.scoring import RelevanceEngine
 
 
 def master_hash(master: MasterResume) -> str:
@@ -40,7 +42,8 @@ def _apply_selection(t: TailoredResume, master: MasterResume, matcher: Matcher, 
         t.skill_placements = result.placements
         t.gaps = result.gaps
     sel = select(master, matcher, t.missing_skills_review, settings=settings,
-                 available_skills=t.database_skills if skill_store is not None else None)
+                 available_skills=t.database_skills if skill_store is not None else None,
+                 skill_relevance=t.skill_relevance)
     t.role_ids, t.project_ids = sel.role_ids, sel.project_ids
     t.education_ids, t.certification_ids = sel.education_ids, sel.certification_ids
     t.skill_ids, t.skill_category_order = sel.skill_ids, sel.skill_category_order
@@ -63,6 +66,11 @@ def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *
                       "or the company blurb.")
     matcher = Matcher.from_requirements(req, settings.lexicon())
     fit_result = fit(master, matcher)
+    skill_relevance = {}
+    if skill_store is not None:
+        engine = RelevanceEngine(settings, JobStore(skill_store.database).demand(), datetime.now(timezone.utc).date())
+        scored = engine.job_match(master, matcher, [record for record in skill_store.list() if record.eligible], req)
+        fit_result, skill_relevance = scored.fit, scored.skill_relevance
     chosen_industry = industry or req.industry
     reviews = [] if skill_store is not None else missing_skills(
         master, matcher, fit_result, chosen_industry, settings.frameworks())
@@ -74,7 +82,7 @@ def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *
         jd_hash=extract.jd_hash(jd), master_hash=master_hash(master),
         prompt_version=f"{extract.PROMPT_VERSION}+{rw.PROMPT_VERSION}",
         model=llm.model, requirements=req, fit=fit_result,
-        missing_skills_review=reviews, layout=master.layout,
+        missing_skills_review=reviews, layout=master.layout, skill_relevance=skill_relevance,
     )
     _apply_selection(t, master, matcher, settings, llm, skill_store)
     t.audit_report = AuditReport()
@@ -114,6 +122,11 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
             skill_store: SkillStore | None = None) -> rw.RewriteOutcome:
     lexicon, rules = settings.lexicon(), settings.lint_rules()
     matcher = Matcher.from_requirements(t.requirements, lexicon)
+    if skill_store is not None:
+        engine = RelevanceEngine(settings, JobStore(skill_store.database).demand(), datetime.now(timezone.utc).date())
+        scored = engine.job_match(master, matcher, [record for record in skill_store.list() if record.eligible],
+                                  t.requirements)
+        t.fit, t.skill_relevance = scored.fit, scored.skill_relevance
     ranked = _apply_selection(t, master, matcher, settings, llm, skill_store)
     approved = [i.term for i in approved_items(t)]
 

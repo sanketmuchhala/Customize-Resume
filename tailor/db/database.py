@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, create_engine, event, select
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 
@@ -57,6 +57,18 @@ class SkillEvidenceRecord(Base):
     skill: Mapped[SkillRecord] = relationship(back_populates="evidence")
 
 
+class JobRecord(Base):
+    __tablename__ = "jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    company: Mapped[str] = mapped_column(String(120), default="")
+    role_title: Mapped[str] = mapped_column(String(120), default="")
+    requirements: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(30), default="fetched")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class SchemaVersionRecord(Base):
     __tablename__ = "schema_version"
 
@@ -64,7 +76,7 @@ class SchemaVersionRecord(Base):
     version: Mapped[int] = mapped_column(Integer)
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class Database:
@@ -76,8 +88,11 @@ class Database:
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
         Base.metadata.create_all(self.engine)
         with self.session() as session:
-            if session.get(SchemaVersionRecord, 1) is None:
+            version = session.get(SchemaVersionRecord, 1)
+            if version is None:
                 session.add(SchemaVersionRecord(id=1, version=SCHEMA_VERSION))
+            elif version.version < SCHEMA_VERSION:
+                version.version = SCHEMA_VERSION
 
     @staticmethod
     def _foreign_keys(dbapi_connection, _) -> None:
