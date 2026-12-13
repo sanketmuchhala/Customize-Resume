@@ -50,9 +50,9 @@ Pre-existing working changes accepted for v2:
 - [x] Refuse a result that cannot fit without changing layout or violating role floors.
 - [x] Audit the final rendered PDF for exactly one page and exact role bullet counts.
 - [x] Test over-long input, short input, infeasible input, relevance ordering, and role budgets.
-- [ ] Run the full test suite and merge `feature/v2-phase-01` into `feature/v2`.
+- [x] Run the full test suite and merge `feature/v2-phase-01` into `feature/v2`.
 
-Phase record: implementation complete on `feature/v2-phase-01`. `max_pages = 1` now means exactly one page. Role caps are policy-driven, with separate `policy_dropped_ids` so export cannot restore capped bullets. Trimming is category ordered: projects/labs, optional IT fourth bullet, skill lines, other optional role bullets, education details, summary. Relevance ties use source-backed numeric/outcome impact. Tests: `140 passed, 1 skipped`. Open issue: real-resume rendering still needs Calibri. Merge pending.
+Phase record: complete on `feature/v2-phase-01` and merged into `feature/v2`. `max_pages = 1` now means exactly one page. Role caps are policy-driven, with separate `policy_dropped_ids` so export cannot restore capped bullets. Trimming is category ordered: projects/labs, optional IT fourth bullet, skill lines, other optional role bullets, education details, summary. Relevance ties use source-backed numeric/outcome impact. Tests: `140 passed, 1 skipped`. Open issue: real-resume rendering still needs Calibri.
 
 ## Phase 2: Exactly one measured line per bullet
 
@@ -187,7 +187,8 @@ Phase record: not started.
 
 | Phase | Branch/merge | Tests | Commit |
 | --- | --- | --- | --- |
-| Setup | `feature/v2` created | 132 passed, 3 failed, 3 skipped; Calibri blocker | Not committed |
+| Setup | `feature/v2` created | 137 passed, 1 skipped after portable fixtures | Included in Phase 1 |
+| Phase 1 | `feature/v2-phase-01` merged | 140 passed, 1 skipped | `390c8fe` and phase merge |
 
 ## Open issues
 
