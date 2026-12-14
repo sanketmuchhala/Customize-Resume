@@ -176,3 +176,26 @@ def test_inline_project_line_is_not_held_to_bullet_rules(master, fitter):
     assert not fitter.applies(inline[0])
     assert fitter.applies(master.roles[0].source_id)
     assert not fitter.applies("summary")
+
+
+def test_master_text_that_breaks_a_writing_rule_never_wins_on_length(fitter, lexicon):
+    # Found in the Phase 9 review: a clean rewrite that missed only the line rule lost to the master
+    # text "Utilized ...", which fits the line but uses a buzzword.
+    original = "Utilized firewall rules every week for the help desk team"
+    words = ("comparing each change request against the approved baseline while noting every exception "
+             "inside a shared tracker, confirming owners before closing tickets, then summarizing open items "
+             "during weekly review meetings alongside networking leads plus documenting lessons learned").split()
+    long_ok = "Reviewed firewall rules every week for the help desk team"
+    for w in words:
+        long_ok += " " + w
+        if fitter.measure(long_ok).lines == 3:
+            break
+    assert fitter.measure(long_ok).lines == 3
+
+    def responder(step, messages):
+        items = json.loads(messages[1]["content"])["bullets"]
+        return {"bullets": [{"id": i["id"], "text": long_ok} for i in items]}
+
+    _, b, _ = _run_rewrite(fitter, lexicon, original, responder)
+    assert b.final_text == long_ok and b.status == BulletStatus.rewritten
+    assert [i.code for i in b.issues] == ["too_long"]

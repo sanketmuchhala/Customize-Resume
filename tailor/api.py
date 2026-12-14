@@ -470,7 +470,7 @@ def create_app(settings: Settings | None = None,
             b = recheck_edit(b, body.text, approved, lexicon, rules)
         matcher = Matcher.from_requirements(t.requirements, lexicon, settings.scoring.preferred_factor)
         ranked = select(m, matcher, t.placed_skills, settings.budget, settings.scoring).ranked_terms
-        apply_bold([b], ranked, lexicon, rules)
+        apply_bold([b], pipeline.bold_candidates(ranked, m, context(m).known, lexicon), lexicon, rules)
         fitter = settings.line_fitter(m)
         if fitter is not None and fitter.applies(b.parent_id):
             kind = kind_for(b.parent_id)

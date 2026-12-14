@@ -94,12 +94,12 @@
 - [x] Version history: undo, redo, named snapshots, export from any version
 
 ## Phase 9: Content quality
-- [ ] Strong specific verbs; no verb repeated within a role; substance first; outcomes only from the source
-- [ ] Banned phrases, em dashes and buzzwords enforced; no repeated sentence patterns
-- [ ] Bold only database skill terms, at most 2 per bullet
-- [ ] Samples: SOC analyst, GRC analyst, IT/systems administration
-- [ ] Render, rasterize, critique as a recruiter, fix and repeat
-- [ ] `docs/quality-review.md`
+- [x] Strong specific verbs; no verb repeated within a role; substance first; outcomes only from the source
+- [x] Banned phrases, em dashes and buzzwords enforced; no repeated sentence patterns
+- [x] Bold only database skill terms, at most 2 per bullet
+- [x] Samples: SOC analyst, GRC analyst, IT/systems administration
+- [x] Render, rasterize, critique as a recruiter, fix and repeat
+- [x] `docs/quality-review.md`
 
 ## Phase 10: Finish and merge
 - [ ] Full test suite, golden test and ruff pass
@@ -273,5 +273,17 @@
 - Open issues: none.
 - Tests: 265 passed (`tests/test_edits.py`); ruff clean.
 
+### Phase 9 (done)
+- Done:
+  - New writing checks in `validate/lint.py` and `config/lint.toml`: `weak_verb` (Used, Worked, Helped, Responsible ...), `new_outcome` (a result word such as "ensuring" or "reducing" that the master line does not state; word forms matched by stem), `repeated_phrase` (a line that says the same 2 to 6 words more often than its master), `mixed_tense` ("Configured X, and validating Y"). On the Export page weak verbs and mixed tense are warnings; the rest refuse the edit with the closest valid line.
+  - Rewrite prompt rewrite-v5: substance first, specific verbs (weak list named), results only from the source, never repeat to lengthen, cut filler not meaning when shortening, verb fits its object, parallel grammar.
+  - Bold only on skill terms: master skills lines, proven or on-master Skills-page skills, and lexicon names (`bold_candidates` in `pipeline/run.py`), used by rewrite, hand edits and the bullet PATCH.
+  - Bug fix: in the line-fit tiebreak the master text competes only if it passes the writing checks itself (it had let a buzzword line win and caused a third "Built").
+  - `tailor quality`: runs sample postings through the whole pipeline into `data/quality/<out>/` (page PNGs, per-sample report, summary); nothing goes into `data/runs`. New sample `samples/it_sysadmin_jd.txt` (fictional).
+  - `docs/quality-review.md`: rules, four review rounds and their fixes (made-up examples only).
+- Checks: four rounds on the real resume with the free model (pages read each round; reviews kept in `data/quality/`, not committed). Final round: 0 weak openings, 0 invented results, 0 bold problems on all three samples; 1 to 4 lines per resume flagged for line fit.
+- Open issues: "keep articles" occasionally adds an odd one; a shortened list can lose its last "and"; a line-fit fallback to master text can bring back a third use of a verb. All minor and fixable on the Export page.
+- Tests: 275 passed (`tests/test_quality.py`, new cases in `tests/test_edits.py` and `tests/test_linefit.py`); ruff clean.
+
 ## Next step
-Phase 9 (Content quality).
+Phase 10 (Finish and merge).

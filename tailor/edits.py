@@ -31,6 +31,7 @@ from tailor.validate.lint import lint_variety
 
 OpName = Literal["set_bullet", "revert_bullet", "remove", "restore", "move", "add_skill"]
 MAX_TEXT = 600
+STYLE_ONLY = {"weak_verb", "mixed_tense"}  # warnings for hand edits; the rewrite treats them as errors
 
 
 class EditOp(BaseModel):
@@ -98,7 +99,7 @@ def _quoted(issues: list[Issue]) -> list[str]:
     out = []
     for i in issues:
         m = re.search(r'"([^"]+)"', i.message)
-        if m and i.code in ("new_number", "new_date", "new_term"):
+        if m and i.code in ("new_number", "new_date", "new_term", "new_outcome"):
             out.append(m.group(1))
     return out
 
@@ -187,13 +188,18 @@ class Editor:
 
     def ranked(self) -> list[str]:
         if self._ranked is None:
-            self._ranked = select(self.master, self.matcher, self.t.placed_skills, self.settings.budget,
-                                  self.settings.scoring).ranked_terms
+            from tailor.pipeline.run import bold_candidates
+
+            ranked = select(self.master, self.matcher, self.t.placed_skills, self.settings.budget,
+                            self.settings.scoring).ranked_terms
+            self._ranked = bold_candidates(ranked, self.master, self.known, self.lexicon)
         return self._ranked
 
     def text_issues(self, b: TailoredBullet, text: str) -> tuple[list[Issue], list[Issue]]:
         """(errors, warnings) for text as the new wording of bullet b."""
         found = validate_rewrite(b.original_text, text, self.approved, self.lexicon, self.rules, b.source_id)
+        # A weak opening verb is refused in the model's rewrites but only flagged in yours.
+        found = [i.model_copy(update={"severity": Severity.warning}) if i.code in STYLE_ONLY else i for i in found]
         errors = [i for i in found if i.severity == Severity.error]
         warnings = [i for i in found if i.severity != Severity.error]
         if self.fitter is not None and self.fitter.applies(b.parent_id):
@@ -471,11 +477,11 @@ def refresh_audit(t: TailoredResume, master: MasterResume, settings: Settings,
 
     a = t.audit_report
     edited = [b for b in t.bullets if b.status == BulletStatus.edited]
+    approved = [p.name for p in t.placed_skills if p.suggested_by != "fill"]
     bad = [b.source_id for b in t.bullets
            if b.source_id not in t.excluded_ids
-           and validate_rewrite(b.original_text, b.final_text, [p.name for p in t.placed_skills
-                                                                if p.suggested_by != "fill"],
-                                settings.lexicon(), settings.lint_rules(), b.source_id)]
+           and [i for i in validate_rewrite(b.original_text, b.final_text, approved, settings.lexicon(),
+                                            settings.lint_rules(), b.source_id) if i.code not in STYLE_ONLY]]
     prev = next((c for c in a.checks if c.check == "facts_and_lint"), None)
     a.checks = [c for c in a.checks if c.check not in ("facts_and_lint", "no_orphan_skills", "bold_rules",
                                                          "line_fit")]

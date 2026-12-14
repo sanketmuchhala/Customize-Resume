@@ -50,6 +50,26 @@ buzzwords = [
     "state-of-the-art",
 ]
 
+# Vague or passive openings. A bullet may not start with one of these; start with
+# a specific action verb instead ("Triaged", "Configured", "Wrote").
+weak_verbs = [
+    "handled", "did", "made", "used", "worked", "helped", "assisted", "participated",
+    "involved", "was", "were", "is", "are", "been", "got", "dealt", "tried", "gained",
+    "learned", "exposure", "i", "my", "the", "a", "an", "responsible", "duties", "tasks",
+    "various", "multiple", "successfully", "effectively", "efficiently",
+]
+
+# Words that claim a result. A rewrite may use one only if its master line has it,
+# so no outcome is ever invented ("ensuring compliance", "improving security").
+outcome_words = [
+    "resulting", "resulted", "leading to", "led to", "ensuring", "ensured", "improving",
+    "improved", "increasing", "increased", "reducing", "reduced", "enhancing", "enhanced",
+    "boosting", "boosted", "strengthening", "strengthened", "saving", "saved", "cutting",
+    "minimizing", "minimized", "maximizing", "maximized", "accelerating", "accelerated",
+    "streamlining", "streamlined", "optimizing", "optimized", "driving", "drove",
+    "achieving", "achieved", "delivering", "delivered", "enabling", "enabled",
+]
+
 [variety]
 # The same first verb may not start two bullets in one role.
 max_same_verb_per_role = 1

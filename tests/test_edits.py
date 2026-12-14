@@ -301,3 +301,14 @@ def test_a_skill_you_added_survives_placing_again(env):
     assert sid and edit(c, rid, {"op": "add_skill", "name": "ghidra"}).status_code == 200
     c.post(f"/api/runs/{rid}/placement")
     assert any(p["name"] == "Ghidra" and p["suggested_by"] == "you" for p in run(c, rid)["placed_skills"])
+
+
+def test_weak_opening_is_a_warning_for_your_own_edits(env):
+    c, rid, _ = env
+    wrote = "Wrote Python scripts that pulled firewall logs into a daily report"
+    r = edit(c, rid, {"op": "set_bullet", "id": B2, "text": "Used Python scripts to pull firewall logs into a report"})
+    assert r.status_code == 200, r.text
+    assert [i["code"] for i in r.json()["results"][0]["issues"]] == ["weak_verb"]
+    r = edit(c, rid, {"op": "set_bullet", "id": B2, "text": wrote + ", ensuring compliance"})
+    assert r.status_code == 422 and "ensuring" in r.json()["results"][0]["reason"]
+    assert r.json()["results"][0]["alternative"]["text"] == wrote

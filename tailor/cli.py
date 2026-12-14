@@ -1,8 +1,10 @@
-"""Command line: tailor serve | import | summary | check-llm | doctor | golden."""
+"""Command line: tailor serve | import | summary | check-llm | doctor | golden | run | quality."""
 
 from __future__ import annotations
 
 import argparse
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -184,6 +186,56 @@ def cmd_run(args) -> int:
     return 0 if t.audit_report.passed else 1
 
 
+def cmd_quality(args) -> int:
+    """Run sample postings through the whole pipeline and write a writing-quality report."""
+    from tailor import quality
+    from tailor.db import SkillsDB, evidence_items
+    from tailor.llm.base import CachedLLM
+    from tailor.llm.openrouter import make_provider
+    from tailor.pipeline import run as pipeline
+    from tailor.profile import load_profile
+    from tailor.render.fit import export, export_basename
+    from tailor.render.pdf import page_image
+    from tailor.store import Store
+
+    s = load_settings()
+    store = Store(s.master_json, s.runs_dir)
+    master = store.load_master()
+    llm = CachedLLM(make_provider(s), s.cache_dir)
+    db = SkillsDB(s.db)
+    db.seed_from_master(master, s.lexicon())
+    ctx = pipeline.Context(known=db.known(set(evidence_items(master))), profile=load_profile(s.profile_path),
+                           demand=db.demand(), jd_count=db.jd_count())
+    rules, lexicon = s.lint_rules(), s.lexicon()
+    terms = pipeline.skill_term_set(master, ctx.known, lexicon)
+    out_root = Path(args.out)
+    samples = [Path(p) for p in args.samples] or sorted(Path("samples").glob("*.txt"))
+    cards = []
+    for path in samples:
+        jd = path.read_text(encoding="utf-8")
+        lines = [x.strip() for x in jd.splitlines() if x.strip()]
+        role = lines[0] if lines else ""
+        company = re.split(r"\s+\(|\s+-\s+", lines[1])[0] if len(lines) > 1 else ""
+        print(f"== {path.name}: {role} at {company}", flush=True)
+        t = pipeline.analyze(master, jd, llm, s, company=company, role_title=role, ctx=ctx)
+        pipeline.rewrite(t, master, llm, s, ctx=ctx)
+        out = out_root / quality.slug(path)
+        if out.exists():
+            shutil.rmtree(out)
+        res = export(t, master, s, out, basename=export_basename(master, t))
+        images = [page_image(res.pdf, i, out / f"page-{i}.png") for i in range(1, (res.pages or 0) + 1)] \
+            if res.pdf else []
+        card = quality.score_card(path.stem, t, master, rules, terms)
+        (out / "report.md").write_text(quality.report(card, t, master, images), encoding="utf-8")
+        (out / "tailored.json").write_text(t.model_dump_json(indent=2), encoding="utf-8")
+        cards.append(card)
+        print(f"   match {card.match}, {card.pages} page(s), {card.rewritten}/{card.lines} rewritten, "
+              f"{card.problems} problem(s): {out / 'report.md'}", flush=True)
+    (out_root / "summary.md").write_text(quality.summary(cards), encoding="utf-8")
+    print(quality.summary(cards))
+    return 0 if all(c.problems == 0 for c in cards) else 1
+
+
 def cmd_serve(args) -> int:
     import socket
     import threading
@@ -265,6 +317,11 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--company", default="", help="company name, used in the file name")
     p_run.add_argument("--role", default="", help="role title")
     p_run.set_defaults(func=cmd_run)
+
+    p_q = sub.add_parser("quality", help="run sample postings end to end and write a writing-quality report")
+    p_q.add_argument("samples", nargs="*", help="JD .txt files (default: samples/*.txt)")
+    p_q.add_argument("--out", default="data/quality", help="folder for PDFs, page images and reports")
+    p_q.set_defaults(func=cmd_quality)
 
     p_srv = sub.add_parser("serve", help="run the web app")
     p_srv.add_argument("--host", default="127.0.0.1")

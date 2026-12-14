@@ -18,9 +18,9 @@ from tailor.render.linefit import LineFitter, kind_for
 from tailor.validate.bold import check_bold, choose_bold
 from tailor.validate.facts import check_facts
 from tailor.validate.lexicon import Lexicon
-from tailor.validate.lint import LintRules, first_verb, lint_bullet, lint_variety
+from tailor.validate.lint import LintRules, check_outcomes, check_repeats, first_verb, lint_bullet, lint_variety
 
-PROMPT_VERSION = "rewrite-v2"
+PROMPT_VERSION = "rewrite-v5"
 LINE_CODES = ("too_long", "widow")
 
 SYSTEM_TEMPLATE = """You rephrase resume bullets. You never add information.
@@ -34,14 +34,25 @@ Hard rules:
   certification in the text must stay, with the same value.
 - Add nothing: no new numbers, tools, skills, names, team sizes, or results.
 - Do not merge, split, drop, or invent bullets. Return exactly the ids you got.
-- Move focus_terms toward the start of the bullet where it reads naturally.
-- Start each bullet with a strong past-tense action verb. Do not start two bullets
-  with the same verb. Avoid these verbs, already used elsewhere: {used_verbs}.
+- Substance first: lead with what was done and the tool or system it was done
+  with. Move focus_terms toward the start where it reads naturally.
+- Start each bullet with a specific past-tense action verb (Triaged, Configured,
+  Wrote, Automated, Investigated). Never start with: {weak}. Do not start two
+  bullets with the same verb. Avoid these verbs, already used elsewhere: {used_verbs}.
+- Keep results only if the bullet already states them. Never add a result or
+  benefit (no "ensuring ...", "improving ...", "resulting in ...") that is not there.
 - Vary sentence shape; do not end several bullets with ", resulting in ...".
 - Keep the length within 10 percent of the original, unless the bullet's
   "line_target" asks you to shorten or lengthen it; then follow line_target.
 - When lengthening, only spell out details already in the bullet (for example
-  name a tool or system it already mentions more fully). Never add new facts.
+  name a tool or system it already mentions more fully). Never add new facts, and
+  never repeat a word group already in the bullet to make it longer.
+- When shortening, cut filler words ("in order to", "various", "successfully"),
+  never the words that say what something is or does ("concurrent socket
+  connections" stays whole), and keep articles ("Built a scanner").
+- The verb must fit its object: "Ran a SWOT analysis", not "Assessed SWOT analysis".
+- Keep the grammar parallel: "Configured X and monitored Y" or "Configured X,
+  monitoring Y", never "Configured X, and monitoring Y".
 - No em dashes or en dashes. Use commas or semicolons.
 - Never use: {banned}.
 
@@ -64,7 +75,8 @@ class RewriteOutcome:
 
 def _system(rules: LintRules, used_verbs: list[str]) -> str:
     banned = sorted(set(rules.banned_phrases + rules.buzzwords))
-    return SYSTEM_TEMPLATE.format(used_verbs=", ".join(used_verbs) or "none", banned=", ".join(banned))
+    weak = ", ".join(w for w in rules.weak_verbs if len(w) > 2) or "none"
+    return SYSTEM_TEMPLATE.format(used_verbs=", ".join(used_verbs) or "none", banned=", ".join(banned), weak=weak)
 
 
 def _ask(llm: CachedLLM, system: str, payload: dict) -> dict[str, str]:
@@ -83,7 +95,8 @@ def _ask(llm: CachedLLM, system: str, payload: dict) -> dict[str, str]:
 
 def validate_rewrite(original: str, rewrite: str, approved: list[str], lexicon: Lexicon,
                      rules: LintRules, bullet_id: str) -> list[Issue]:
-    return check_facts(original, rewrite, approved, lexicon, bullet_id) + lint_bullet(rewrite, rules, bullet_id)
+    return (check_facts(original, rewrite, approved, lexicon, bullet_id) + lint_bullet(rewrite, rules, bullet_id)
+            + check_outcomes(original, rewrite, rules, bullet_id) + check_repeats(original, rewrite, bullet_id))
 
 
 def rewrite_bullets(
@@ -206,7 +219,10 @@ def rewrite_bullets(
             # Facts and writing are fine; only the length rule fails. Keep the version
             # closest to the rule (the master text counts too) and flag it.
             kind = kind_for(b.parent_id)
-            options = valid[sid] + [b.original_text]
+            # The master text competes only if it passes the writing checks too (no "Utilized ...").
+            master_ok = not [i for i in validate_rewrite(b.original_text, b.original_text, approved_for_bullets,
+                                                         lexicon, rules, sid) if i.severity == Severity.error]
+            options = valid[sid] + ([b.original_text] if master_ok else [])
             best = min(options, key=lambda x: (fitter.badness(x, kind), x != b.original_text))
             b.final_text = best
             b.status = BulletStatus.original if best == b.original_text else BulletStatus.rewritten

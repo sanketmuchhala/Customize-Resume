@@ -44,6 +44,34 @@ def _apply_selection(t: TailoredResume, master: MasterResume, matcher: Matcher,
     return sel.ranked_terms
 
 
+def skill_term_set(master: MasterResume, known, lexicon) -> set[str]:
+    """Lowercased names of every master skill and proven Skills-page skill, with the terms inside them."""
+    allowed: set[str] = set()
+
+    def add(name: str) -> None:
+        allowed.add(name.lower())
+        if (c := lexicon.canonical(name)) is not None:
+            allowed.add(c.lower())
+        for term in lexicon.find(name):  # "SIEM (Splunk, Wazuh)" -> splunk, wazuh
+            allowed.add(term.lower())
+            allowed.update(n.lower() for n in lexicon.terms.get(term, []))
+
+    for s in master.skills:
+        for n in [s.name, *s.aliases]:
+            add(n)
+    for k in known or []:
+        if k.proven or k.on_master:
+            for n in [k.name, *k.aliases]:
+                add(n)
+    return allowed
+
+
+def bold_candidates(ranked: list[str], master: MasterResume, known, lexicon) -> list[str]:
+    """Only skills may be bold: JD terms that are a master skill or a proven Skills-page skill."""
+    allowed = skill_term_set(master, known, lexicon)
+    return [t for t in ranked if t.lower() in allowed or (lexicon.canonical(t) or "").lower() in allowed]
+
+
 class JDError(ValueError):
     """The text given as a job description has nothing to tailor to."""
 
@@ -128,7 +156,8 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
     matcher = Matcher.from_requirements(t.requirements, lexicon, settings.scoring.preferred_factor)
     if ctx is not None:
         place(t, master, settings, ctx)
-    ranked = _apply_selection(t, master, matcher, settings)
+    ranked = bold_candidates(_apply_selection(t, master, matcher, settings), master,
+                             ctx.known if ctx else [], lexicon)
 
     fitter = settings.line_fitter(master)
     outcome = rw.rewrite_bullets(
