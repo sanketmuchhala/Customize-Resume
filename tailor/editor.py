@@ -30,12 +30,15 @@ Allowed operations:
   Fields: op, source_id, text.
 - reorder_skill: move a skill within its category. Fields: op, source_id, position (1-based).
 - set_skill_line: set the exact existing skill ids for a category. Fields: op, category, skill_ids.
+- remove_bullet: leave a bullet out of this version. Fields: op, source_id.
+- restore_bullet: put back a bullet that was left out. Fields: op, source_id.
 Return JSON only: {"operations": [...]}.
 """
 
 
 class EditOperation(BaseModel):
-    op: Literal["replace_bullet", "rewrite_bullet", "reorder_skill", "set_skill_line"]
+    op: Literal["replace_bullet", "rewrite_bullet", "reorder_skill", "set_skill_line",
+                "remove_bullet", "restore_bullet"]
     source_id: str = ""
     replacement_source_id: str = ""
     text: str = Field(default="", max_length=1000)
@@ -63,6 +66,27 @@ def apply_operations(tailored: TailoredResume, master: MasterResume, settings: S
     candidate = tailored.model_copy(deep=True)
     parents = _parent_map(master)
     for operation in operations:
+        if operation.op in {"remove_bullet", "restore_bullet"}:
+            target = next((b for b in candidate.bullets if b.source_id == operation.source_id), None)
+            if target is None:
+                raise EditError(f'Bullet "{operation.source_id}" is not in this version.')
+            if operation.op == "remove_bullet":
+                if operation.source_id not in candidate.dropped_ids:
+                    candidate.dropped_ids = candidate.dropped_ids + [operation.source_id]
+                candidate.pinned_ids = [i for i in candidate.pinned_ids if i != operation.source_id]
+                removed = set(candidate.dropped_ids) | set(candidate.policy_dropped_ids)
+                siblings = [b for b in candidate.bullets
+                            if b.parent_id == target.parent_id and b.source_id not in removed]
+                if not siblings and target.parent_id in candidate.project_ids \
+                        and target.parent_id not in candidate.dropped_ids:
+                    candidate.dropped_ids = candidate.dropped_ids + [target.parent_id]
+            else:
+                back = {operation.source_id, target.parent_id}
+                candidate.dropped_ids = [i for i in candidate.dropped_ids if i not in back]
+                candidate.policy_dropped_ids = [i for i in candidate.policy_dropped_ids if i not in back]
+                if operation.source_id not in candidate.pinned_ids:
+                    candidate.pinned_ids = candidate.pinned_ids + [operation.source_id]
+            continue
         if operation.op in {"replace_bullet", "rewrite_bullet"}:
             index = next((i for i, b in enumerate(candidate.bullets) if b.source_id == operation.source_id), None)
             if index is None:
@@ -89,12 +113,17 @@ def apply_operations(tailored: TailoredResume, master: MasterResume, settings: S
                 text = " ".join(operation.text.split())
                 issues = validate_rewrite(target.original_text, text, [], settings.lexicon(),
                                           settings.lint_rules(), target.source_id)
-                try:
-                    measurement = measure_bullet(target.model_copy(update={"final_text": text}), master.layout)
-                    if measurement.estimated_lines != 1:
-                        issues.append(Issue(code="line_length", message="The edit does not fit one measured line."))
-                except LineMetricsError as e:
-                    issues.append(Issue(code="font_missing", message=str(e)))
+                if target.parent_id != "summary":
+                    try:
+                        # An edit may not make a bullet longer than one line, or than it already was.
+                        now = measure_bullet(target, master.layout).estimated_lines
+                        lines = measure_bullet(target.model_copy(update={"final_text": text}),
+                                               master.layout).estimated_lines
+                        if lines > max(1, now):
+                            issues.append(Issue(code="line_length", message=(
+                                f"The edit runs to {lines} lines; keep it to {max(1, now)}.")))
+                    except LineMetricsError as e:
+                        issues.append(Issue(code="font_missing", message=str(e)))
                 if issues:
                     raise EditError(" ".join(issue.message for issue in issues))
                 target.final_text = text
@@ -138,8 +167,15 @@ def diff_operations(before: TailoredResume, after: TailoredResume,
     old = {b.source_id: b.final_text for b in before.bullets}
     new = {b.source_id: b.final_text for b in after.bullets}
     result = []
+    gone_before = set(before.dropped_ids) | set(before.policy_dropped_ids)
+    gone_after = set(after.dropped_ids) | set(after.policy_dropped_ids)
     for operation in operations:
         sid = operation.replacement_source_id if operation.op == "replace_bullet" else operation.source_id
+        if operation.op in {"remove_bullet", "restore_bullet"}:
+            result.append({"operation": operation.op,
+                           "before": "" if sid in gone_before else old.get(sid, ""),
+                           "after": "" if sid in gone_after else new.get(sid, "")})
+            continue
         result.append({
             "operation": operation.op,
             "before": old.get(operation.source_id, ""),
@@ -175,24 +211,38 @@ class VersionedEditor:
             "pages": pages, "preview": f"/api/proposals/{proposal.token}/preview/1.png" if pages else None,
         }
 
+    def _baseline(self, run_id: str, tailored: TailoredResume, master: MasterResume) -> dict:
+        """The current version as a proposal, reusing its exported files instead of rendering again."""
+        run_directory = self.store.find_run(run_id)
+        files = {suffix: sorted(run_directory.glob(f"*{suffix}")) for suffix in (".docx", ".pdf")}
+        if not files[".docx"]:
+            return self._evaluate(run_id, tailored, master, [])
+        directory = run_directory / "proposals" / uuid.uuid4().hex
+        directory.mkdir(parents=True)
+        for suffix, found in files.items():
+            if found:
+                shutil.copyfile(found[0], directory / f"proposal{suffix}")
+        issues = _issues(tailored)
+        proposal = self.versions.create_proposal(run_id, [], tailored, master, str(directory), not issues, issues)
+        return {"token": proposal.token, "valid": proposal.valid}
+
     def propose(self, run_id: str, operations: list[EditOperation]) -> dict:
         tailored, master, _ = self.store.load_run(run_id)
         self.versions.ensure_initial(self.store, run_id)
         try:
             candidate = apply_operations(tailored, master, self.settings, operations)
         except EditError as e:
-            candidate = tailored
-            result = self._evaluate(run_id, candidate, master, [])
-            baseline_valid = result["valid"]
-            baseline_token = result["token"]
-            result.update({"valid": False, "issues": [{"check": "edit", "detail": str(e)}],
-                           "operations": [op.model_dump() for op in operations]})
-            if baseline_valid:
-                result["alternative"] = {"token": baseline_token, "label": "Keep the last valid version", "valid": True}
+            baseline = self._baseline(run_id, tailored, master)
+            result = {"token": None, "valid": False, "issues": [{"check": "edit", "detail": str(e)}],
+                      "operations": [op.model_dump() for op in operations], "diff": [],
+                      "pages": None, "preview": None}
+            if baseline["valid"]:
+                result["alternative"] = {"token": baseline["token"], "label": "Keep the last valid version",
+                                         "valid": True}
             return result
         result = self._evaluate(run_id, candidate, master, operations)
         if not result["valid"]:
-            alternative = self._evaluate(run_id, tailored, master, [])
+            alternative = self._baseline(run_id, tailored, master)
             result["alternative"] = {
                 "token": alternative["token"], "label": "Keep the last valid version",
                 "valid": alternative["valid"],
@@ -242,7 +292,15 @@ class VersionedEditor:
             job.close()
         next_version = max((record.version for record in self.versions.list(run_id)), default=0) + 1
         directory = self.store.find_run(run_id) / "versions" / str(next_version)
-        export(candidate, master, self.settings, directory, basename="resume")
+        rendered = Path(proposal.directory)
+        if (rendered / "proposal.docx").exists():
+            # The proposal was rendered and checked already; reuse it rather than start LibreOffice again.
+            directory.mkdir(parents=True, exist_ok=True)
+            for suffix in (".docx", ".pdf"):
+                if (rendered / f"proposal{suffix}").exists():
+                    shutil.copyfile(rendered / f"proposal{suffix}", directory / f"resume{suffix}")
+        else:
+            export(candidate, master, self.settings, directory, basename="resume")
         version = self.versions.create(run_id, candidate, master, proposal.operations)
         run_directory = self.store.find_run(run_id)
         basename = export_basename(master, candidate)

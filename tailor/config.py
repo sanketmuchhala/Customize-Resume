@@ -61,6 +61,7 @@ class Settings:
     job_weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_JOB_WEIGHTS))
     skill_weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SKILL_WEIGHTS))
     worker_enabled: bool = False
+    summary_max_chars: int = 0
 
     def __post_init__(self) -> None:
         for label, weights in (("job", self.job_weights), ("skill", self.skill_weights)):
@@ -131,6 +132,7 @@ def load_settings(root: Path = ROOT, config_dir: Path | None = None) -> Settings
         max_pages=int(render.get("max_pages", 2)),
         soffice_path=render.get("soffice_path", ""),
         min_bullets_per_role=int(render.get("min_bullets_per_role", 2)),
+        summary_max_chars=int(render.get("summary_max_chars", 0)),
         role_policies=tuple(RolePolicy(
             title=str(p.get("title", "")),
             company=str(p.get("company", "")),

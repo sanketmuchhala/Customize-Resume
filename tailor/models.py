@@ -432,3 +432,4 @@ class TailoredResume(BaseModel):
     page_count: int | None = None
     policy_dropped_ids: list[str] = []  # excluded by a configured role maximum
     dropped_ids: list[str] = []  # removed by the rendered-page fit loop
+    pinned_ids: list[str] = []  # put back by hand; the fit loop drops other lines first

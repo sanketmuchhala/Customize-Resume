@@ -23,6 +23,9 @@ max_pages = 1
 soffice_path = ""
 # Default floor when no named role policy matches.
 min_bullets_per_role = 2
+# Shorten the summary to about this many characters (roughly 4 lines) by keeping
+# the first sentence and the sentences that best match the job. 0 keeps it whole.
+summary_max_chars = 450
 
 # Named policies match case-insensitive substrings of the imported title and company.
 [[render.role_policies]]

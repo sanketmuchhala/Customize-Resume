@@ -63,6 +63,29 @@ def place_approved(item: MissingSkill, master: MasterResume) -> str:
     return best
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")
+
+
+def trim_summary(text: str, matcher: Matcher, max_chars: int) -> str:
+    """Keep the opening sentence plus the sentences that best match the job.
+
+    Whole sentences from the master only, in their original order, within max_chars.
+    Nothing is reworded. max_chars <= 0 keeps the summary as written.
+    """
+    text = " ".join(text.split())
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    sentences = _SENTENCE_END.split(text)
+    keep = {0}
+    used = len(sentences[0])
+    ranked = sorted(range(1, len(sentences)), key=lambda i: (-matcher.text_score(sentences[i]), i))
+    for i in ranked:
+        if used + 1 + len(sentences[i]) <= max_chars:
+            keep.add(i)
+            used += 1 + len(sentences[i])
+    return " ".join(sentences[i] for i in sorted(keep))
+
+
 def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill], *,
            settings: Settings | None = None, available_skills: list[Skill] | None = None,
            skill_relevance: dict[str, float] | None = None) -> Selection:
@@ -104,9 +127,12 @@ def select(master: MasterResume, matcher: Matcher, reviews: list[MissingSkill], 
                 source_id=d.source_id, parent_id=edu.source_id, original_text=d.text,
                 final_text=d.text, score=round(bullet_scores[d.source_id], 3)))
     if master.summary:
+        limit = settings.summary_max_chars if settings else 0
+        short = trim_summary(master.summary.text, matcher, limit)
         sel.bullets.append(TailoredBullet(
             source_id=master.summary.source_id, parent_id="summary",
-            original_text=master.summary.text, final_text=master.summary.text))
+            original_text=master.summary.text, final_text=short,
+            status=BulletStatus.original if short == master.summary.text else BulletStatus.edited))
 
     sel.certification_ids = [c.source_id for c in master.certifications]
 

@@ -51,6 +51,7 @@ class ExportResult:
 def _drop_candidates(t: TailoredResume, master: MasterResume, settings: Settings) -> list[tuple[float, list[str]]]:
     """Return the next candidates in mandatory category order, then relevance order."""
     dropped = set(t.policy_dropped_ids) | set(t.dropped_ids)
+    pinned = set(t.pinned_ids)
     live = [b for b in t.bullets if b.source_id not in dropped]
     by_parent: dict[str, list] = {}
     for b in live:
@@ -59,11 +60,19 @@ def _drop_candidates(t: TailoredResume, master: MasterResume, settings: Settings
     def worst(items):
         return min(items, key=lambda b: (b.score, b.impact_score))
 
+    def droppable(items):
+        return [b for b in items if b.source_id not in pinned]
+
     projects: list[tuple[float, list[str]]] = []
     for pid in t.project_ids:
         if pid in dropped:
             continue
         items = by_parent.get(pid, [])
+        if any(b.source_id in pinned for b in items):
+            if len(items) > 1 and droppable(items):
+                b = worst(droppable(items))
+                projects.append((b.score, [b.source_id]))
+            continue
         if len(items) > 1:
             b = worst(items)
             projects.append((b.score, [b.source_id]))
@@ -78,9 +87,9 @@ def _drop_candidates(t: TailoredResume, master: MasterResume, settings: Settings
         items = by_parent.get(role.source_id, [])
         policy = settings.role_policy(role.title, role.company)
         floor = policy.min_bullets if policy else min(settings.min_bullets_per_role, len(role.bullets))
-        if len(items) <= floor:
+        if len(items) <= floor or not droppable(items):
             continue
-        b = worst(items)
+        b = worst(droppable(items))
         candidate = (b.score, [b.source_id])
         if policy and policy.min_bullets == 3 and policy.max_bullets == 4 and len(items) == 4:
             optional_fourth.append(candidate)
@@ -102,9 +111,10 @@ def _drop_candidates(t: TailoredResume, master: MasterResume, settings: Settings
             skill_lines.append((score, ids))
     skill_lines.sort(key=lambda x: x[0])
 
-    education = [(b.score, [b.source_id]) for eid in t.education_ids for b in by_parent.get(eid, [])]
+    education = [(b.score, [b.source_id]) for eid in t.education_ids
+                 for b in droppable(by_parent.get(eid, []))]
     education.sort(key=lambda x: x[0])
-    summary = [(by_parent["summary"][0].score, [by_parent["summary"][0].source_id])] if by_parent.get("summary") else []
+    summary = [(b.score, [b.source_id]) for b in droppable(by_parent.get("summary", []))]
     return projects + optional_fourth + skill_lines + other_roles + education + summary
 
 
@@ -178,22 +188,14 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
         pages = probes[k][0]
         return pages is None or pages == settings.max_pages
 
-    # Find the fewest drops that fit. Usually 0 does. Otherwise try 1, 2, 4, ... in one
-    # batch, then narrow the gap with a few evenly spaced points per batch.
+    # Find the fewest drops that fit. Usually 0 does. Otherwise convert every
+    # candidate in one more LibreOffice start: each start flashes LibreOffice in
+    # the Dock on macOS, so two starts at most per export.
     probe([0])
     best, n = 0, len(sequence)
     if not fits(0) and n:
-        ladder = sorted({min(2 ** i, n) for i in range(n.bit_length() + 1)})
-        probe(ladder)
-        hi = next((k for k in ladder if fits(k)), n)
-        lo = max([0] + [k for k in ladder if k < hi])
-        while hi - lo > 1:
-            step = max(1, (hi - lo) // 4)
-            points = list(range(lo + step, hi, step))[:3]
-            probe(points)
-            lo = max([lo] + [k for k in points if not fits(k)])
-            hi = min([hi] + [k for k in points if fits(k)])
-        best = hi
+        probe(list(range(1, n + 1)))
+        best = next((k for k in range(1, n + 1) if fits(k)), n)
 
     t.dropped_ids = base + [i for group in sequence[:best] for i in group]
     res.dropped = list(t.dropped_ids)
