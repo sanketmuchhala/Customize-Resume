@@ -31,25 +31,25 @@
   },
   {
     "file": "fit.png",
-    "route": "#/run/20261213-202643-128b10/fit",
+    "route": "#/run/20261214-044322-3c5cf6/fit",
     "data": "synthetic",
     "viewport": "1440x1000"
   },
   {
     "file": "review.png",
-    "route": "#/run/20261213-202643-128b10/review",
+    "route": "#/run/20261214-044322-3c5cf6/review",
     "data": "synthetic",
     "viewport": "1440x1000"
   },
   {
     "file": "export.png",
-    "route": "#/run/20261213-202643-128b10/export",
+    "route": "#/run/20261214-044322-3c5cf6/export",
     "data": "synthetic",
     "viewport": "1440x1000"
   },
   {
     "file": "export-mobile.png",
-    "route": "#/run/20261213-202643-128b10/export",
+    "route": "#/run/20261214-044322-3c5cf6/export",
     "data": "synthetic",
     "viewport": "320x900"
   }
