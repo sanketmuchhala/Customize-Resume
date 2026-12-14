@@ -1,11 +1,11 @@
-"""Matching, fit score, missing skills, and selection."""
+"""Matching, fit score, skill placement, and selection."""
 
 import pytest
 
 from tailor import ROOT
 from tailor.config import load_settings
 from tailor.importer.docx_import import import_docx
-from tailor.models import Decision, JobRequirements, MissingSkill
+from tailor.models import Bullet, Decision, JobRequirements, MissingSkill, Role
 from tailor.pipeline.match import Matcher, fit
 from tailor.pipeline.missing import industry_key, missing_skills
 from tailor.pipeline.select import orphan_issues, place_approved, select
@@ -74,6 +74,29 @@ def test_bullets_ordered_by_relevance_roles_by_date(master, matcher):
     # The Splunk bullet and the Python + firewall bullet outrank the Nessus one.
     assert first_role[-1].original_text.startswith("Ran monthly Nessus")
     assert all(b.final_text == b.original_text for b in sel.bullets)
+
+
+def test_named_role_policies_cap_bullets_by_relevance(master, matcher):
+    m = master.model_copy(deep=True)
+    network, support = m.roles
+    network.title, network.company = "Network Analyst", "Way to Web"
+    support.title, support.company = "IT Support Intern", "Matangi Printing Press"
+    for role, prefix, count in [(network, "network", 3), (support, "support", 3)]:
+        role.bullets += [Bullet(source_id=f"{prefix}.extra.{n}", text=f"Documented routine checklist item {n}")
+                         for n in range(count)]
+    python = Role(source_id="role.python", title="Python Developer", company="Way to Web", bullets=[
+        Bullet(source_id=f"python.{n}", text=f"Wrote Python automation script {n}") for n in range(5)
+    ])
+    m.roles.insert(1, python)
+
+    sel = select(m, matcher, [], settings=load_settings())
+    dropped = set(sel.policy_dropped_ids)
+    counts = {
+        role.source_id: sum(b.parent_id == role.source_id and b.source_id not in dropped for b in sel.bullets)
+        for role in m.roles
+    }
+    assert counts == {network.source_id: 5, python.source_id: 4, support.source_id: 4}
+    assert all(b.impact_score >= 0 for b in sel.bullets)
 
 
 def test_skill_lines_ordered_with_soft_skills_last(master, matcher):

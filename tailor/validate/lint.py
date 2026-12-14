@@ -30,6 +30,8 @@ class LintRules:
     max_same_verb_total: int = 2
     max_same_opening_share: float = 0.5
     max_bold_per_bullet: int = 2
+    require_strong_start: bool = True
+    strong_verbs: set[str] = field(default_factory=set)
 
     @classmethod
     def load(cls, path: Path) -> "LintRules":
@@ -43,6 +45,8 @@ class LintRules:
             max_same_verb_total=variety.get("max_same_verb_total", 2),
             max_same_opening_share=variety.get("max_same_opening_share", 0.5),
             max_bold_per_bullet=data.get("bold", {}).get("max_per_bullet", 2),
+            require_strong_start=data.get("quality", {}).get("require_strong_start", True),
+            strong_verbs={v.casefold() for v in data.get("quality", {}).get("strong_verbs", [])},
         )
 
 
@@ -65,6 +69,10 @@ def lint_bullet(text: str, rules: LintRules, bullet_id: str | None = None) -> li
         if _phrase_re(word).search(text):
             issues.append(Issue(bullet_id=bullet_id, code="buzzword",
                                 message=f'Uses the buzzword "{word}".'))
+    verb = first_verb(text)
+    if rules.require_strong_start and rules.strong_verbs and (not verb or verb not in rules.strong_verbs):
+        issues.append(Issue(bullet_id=bullet_id, code="weak_opening",
+                            message=f'Start with a strong, specific action verb; found "{verb or "none"}".'))
     return issues
 
 
@@ -119,7 +127,7 @@ def lint_variety(
                 shape, count = shapes.most_common(1)[0]
                 if count / len(bullets) > rules.max_same_opening_share:
                     issues.append(Issue(
-                        bullet_id=None, code="same_pattern", severity=Severity.warning,
+                        bullet_id=None, code="same_pattern", severity=Severity.error,
                         message=f'{count} of {len(bullets)} bullets in {parent_id} follow the '
                                 f'same "..., {shape[1]} ..." pattern.'))
     return issues

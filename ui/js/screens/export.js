@@ -1,119 +1,176 @@
-// Export: render the .docx and .pdf, preview the PDF, show the audit checklist, download.
-import { api, emptyState, h, mount, pageHead, withBusy } from "../dom.js";
+// Collaborative export: real PDF preview, chat proposals, inline edits, and versions.
+import { api, emptyState, h, mount, pageHead, toast, withBusy, wordDiff } from "../dom.js";
 import { currentToken, refreshStatus, stepper } from "../app.js";
-
-const CHECK_NAMES = {
-  jd_hidden_text_removed: "Hidden text stripped from the job description",
-  jd_isolated: "Job description kept away from your resume text",
-  rewrite_ids_match: "Rewrite returned exactly the bullets it was given",
-  facts_and_lint: "No new facts, banned phrases or buzzwords",
-  no_orphan_skills: "Every skill is backed or approved",
-  bold_rules: "Bold limited to approved terms",
-  llm_errors: "Model calls",
-  page_count: "Fits the page limit",
-  layout_locked: "Layout matches your master",
-  header_footer_unchanged: "Header and footer unchanged",
-  fonts_embedded: "Fonts embedded in the PDF",
-  pdf_created: "PDF created",
-  pdf_metadata: "PDF metadata cleaned",
-  docx_core_properties: "Document properties blanked",
-  docx_company_blank: "Company field blanked",
-  docx_no_comments: "No comments",
-  docx_no_tracked_changes: "No tracked changes",
-  docx_no_watermark: "No watermark",
-  no_empty_bullets: "No empty bullets",
-  no_em_dashes: "No em dashes",
-  headings_kept_with_next: "No heading stranded at the bottom of a page",
-};
 
 export async function render(view, runId) {
   const token = currentToken();
-  const [data, status] = await Promise.all([api(`/api/runs/${runId}`), refreshStatus()]);
+  let [data, status, versions] = await Promise.all([
+    api(`/api/runs/${runId}`), refreshStatus(), api(`/api/jobs/${runId}/versions`),
+  ]);
   if (token !== currentToken()) return;
   let run = data.run, files = data.files, dropped = run.dropped_ids || [];
-  const rewritten = run.audit_report.checks.some(c => c.check === "rewrite_ids_match");
-
-  if (!rewritten) {
-    mount(view, stepper(runId, "export"), pageHead("Export"),
-      emptyState("Not rewritten yet", "Run the rewrite and review the bullets before exporting.",
-        h("a.btn.primary", { href: `#/run/${runId}/fit` }, "Go to fit")));
-    return;
-  }
-
+  let editMap = files.some(f => f.endsWith(".pdf")) ? await api(`/api/runs/${runId}/edit-map`) : [];
   const body = h("div");
   const errors = h("div", { style: { marginBottom: "14px" } });
-  const go = h("button.primary", { type: "button" });
+  const proposalHost = h("div");
+  const chatMessages = h("div.stack");
+
+  async function refresh() {
+    [data, versions] = await Promise.all([api(`/api/runs/${runId}`), api(`/api/jobs/${runId}/versions`)]);
+    run = data.run; files = data.files; dropped = run.dropped_ids || [];
+    editMap = files.some(f => f.endsWith(".pdf")) ? await api(`/api/runs/${runId}/edit-map`) : [];
+    mount(proposalHost);
+    draw();
+  }
+
+  function bulletEditor(bullet) {
+    const text = h("textarea", { rows: 5, maxLength: 1000, value: bullet.final_text });
+    const save = h("button.primary", { type: "button" }, "Review edit");
+    const host = h("div.card.stack",
+      h("h3", `Edit ${bullet.source_id}`), text,
+      h("p.small.muted", "Facts, writing rules, measured line width, bullet budgets, and one-page rendering are checked before anything applies."),
+      h("div.row", save));
+    save.addEventListener("click", async () => {
+      const proposal = await withBusy(save, "Validating", () => api(`/api/runs/${runId}/operations`, {
+        method: "POST", body: [{ op: "rewrite_bullet", source_id: bullet.source_id, text: text.value }],
+      }), errors);
+      if (proposal) showProposal(proposal);
+    });
+    mount(proposalHost, host);
+  }
+
+  function skillEditor(category) {
+    const skills = run.database_skills.filter(s => s.category === category);
+    const boxes = skills.map(skill => h("input", { type: "checkbox", value: skill.source_id,
+      checked: run.skill_ids.includes(skill.source_id), id: `skill-${skill.source_id}` }));
+    const save = h("button.primary", { type: "button" }, "Review skill line");
+    save.addEventListener("click", async () => {
+      const selected = boxes.filter(box => box.checked).map(box => box.value);
+      const proposal = await withBusy(save, "Validating", () => api(`/api/runs/${runId}/operations`, {
+        method: "POST", body: [{ op: "set_skill_line", category, skill_ids: selected }],
+      }), errors);
+      if (proposal) showProposal(proposal);
+    });
+    mount(proposalHost, h("div.card.stack", h("h3", `Edit ${category}`),
+      skills.map((skill, index) => h("label.check-row", boxes[index], skill.name)),
+      h("div.row", save)));
+  }
+
+  function showProposal(proposal) {
+    const apply = h("button.primary", { type: "button" }, "Apply");
+    apply.addEventListener("click", async () => {
+      const out = await withBusy(apply, "Applying", () => api(`/api/proposals/${proposal.token}/apply`, { method: "POST" }), errors);
+      if (out) { await refresh(); toast(`Version ${out.version} applied`); }
+    });
+    mount(proposalHost, h("div.card.stack",
+      h("div.card-head", h("h2", proposal.valid ? "Review proposed changes" : "Edit blocked"), h("span.spacer"),
+        h("span.pill", { class: proposal.valid ? "ok" : "warn" }, proposal.valid ? "All checks passed" : "Validation failed")),
+      proposal.message && h("p", proposal.message),
+      proposal.diff.map(change => h("div",
+        h("div.side-label", change.operation),
+        h("div.text", wordDiff(String(change.before), String(change.after))))),
+      proposal.issues.map(issue => h("div.note.warn", h("strong", issue.check), `: ${issue.detail}`)),
+      proposal.preview && h("img.preview-page", { src: `${proposal.preview}?v=${Date.now()}`, alt: "Proposed PDF preview" }),
+      h("div.row", proposal.valid && apply,
+        proposal.alternative && proposal.alternative.valid && h("button", { type: "button", onclick: async () => {
+          const out = await api(`/api/proposals/${proposal.alternative.token}/apply`, { method: "POST" });
+          if (out) await refresh();
+        } }, proposal.alternative.label),
+        h("button.ghost", { type: "button", onclick: () => mount(proposalHost) }, "Dismiss"))));
+  }
+
+  function previewPages() {
+    const pageCount = run.page_count || 1;
+    return Array.from({ length: pageCount }, (_, index) => {
+      const page = index + 1;
+      return h("div.edit-page",
+        h("img.preview-page", { src: `/api/runs/${runId}/preview/${page}.png?v=${Date.now()}`,
+          alt: `Page ${page} of the exported PDF`, width: 1224, height: 1584 }),
+        editMap.filter(point => point.page === page).map(point => h("button.edit-hotspot", {
+          type: "button",
+          title: point.kind === "bullet" ? `Edit ${point.source_id}` : `Edit ${point.category}`,
+          style: { left: `${point.x}%`, top: `${point.y}%`, width: `${point.width}%`, height: `${point.height}%` },
+          onclick: () => point.kind === "bullet"
+            ? bulletEditor(run.bullets.find(b => b.source_id === point.source_id))
+            : skillEditor(point.category),
+        })));
+    });
+  }
 
   function draw() {
     const hasPdf = files.some(f => f.endsWith(".pdf"));
     const hasDocx = files.some(f => f.endsWith(".docx"));
-    mount(go, hasDocx ? "Export again" : "Export");
-    const checks = run.audit_report.checks;
-    const failed = checks.filter(c => !c.passed).length;
-
     if (!hasDocx) {
       mount(body, emptyState("Ready to export",
-        `Builds a .docx from your master's own styles${status && status.libreoffice ? " and a matching PDF" : ""}, trimmed to ${status ? status.max_pages : 2} pages if needed. Layout is never squeezed to fit: the lowest-scoring lines are dropped instead.`));
+        "Build the real DOCX and one-page PDF, then edit through chat or directly in the preview.",
+        h("button.primary", { type: "button", onclick: doExport }, "Export")));
       return;
     }
-
-    // Pages of the exported PDF itself, drawn as images so every browser shows them.
-    const v = Date.now();
-    const preview = hasPdf
-      ? h("div.preview-pages", { "aria-label": "Preview of the exported PDF" },
-          Array.from({ length: run.page_count || 1 }, (_, i) => h("img.preview-page", {
-            src: `/api/runs/${runId}/preview/${i + 1}.png?v=${v}`, loading: "lazy",
-            alt: `Page ${i + 1} of the exported PDF`, width: 1224, height: 1584 })),
-          h("a.small", { href: `/api/runs/${runId}/files/pdf?inline=true`, target: "_blank", rel: "noopener" },
-            "Open the PDF in a new tab"))
-      : h("div.card.empty", h("h2", "No PDF preview"), h("p", "LibreOffice was not found, so only the .docx was made."));
-
+    const versionSelect = h("select", versions.map(version => h("option", { value: version.version },
+      `v${version.version}${version.name ? ` · ${version.name}` : ""}`)));
     mount(body, h("div.export-grid",
-      preview,
+      h("div", hasPdf ? previewPages() : h("div.card.empty", h("h2", "No PDF preview"))),
       h("div.stack",
-        h("div.card.row", { style: { gap: "28px" } },
-          h("div.stat", h("strong", run.page_count ?? "?"), h("span", run.page_count === 1 ? "Page" : "Pages")),
-          h("div.stat", h("strong", Math.round(run.fit.score)), h("span", "Fit")),
-          h("div.stat", h("strong", checks.length - failed, h("span.muted", { style: { fontSize: "18px" } }, ` / ${checks.length}`)), h("span", "Checks passed"))),
-        h("div.card",
-          h("div.card-head", h("h2", "Download")),
+        h("div.card.stack",
+          h("div.card-head", h("h2", "Document"), h("span.spacer"),
+            h("span.pill.ok", `${run.page_count || 1} page`),
+          ),
+          h("div.row",
+            h("button.small", { type: "button", onclick: async () => { await api(`/api/jobs/${runId}/undo`, { method: "POST" }); await refresh(); } }, "Undo"),
+            h("button.small", { type: "button", onclick: async () => { await api(`/api/jobs/${runId}/redo`, { method: "POST" }); await refresh(); } }, "Redo"),
+            h("button.small", { type: "button", onclick: async () => {
+              const name = prompt("Snapshot name");
+              if (name) { await api(`/api/jobs/${runId}/versions`, { method: "POST", body: { name } }); await refresh(); }
+            } }, "Named snapshot")),
           h("div.row",
             hasDocx && h("a.btn.primary", { href: `/api/runs/${runId}/files/docx` }, ".docx"),
             hasPdf && h("a.btn.primary", { href: `/api/runs/${runId}/files/pdf` }, ".pdf"),
-            h("a.btn", { href: `/api/runs/${runId}/files/json` }, ".json")),
-          h("p.small.muted", { style: { marginTop: "10px" } }, files.join(", "))),
-        dropped.length > 0 && h("div.note.warn",
-          h("strong", `Trimmed to fit: ${dropped.length} line${dropped.length === 1 ? "" : "s"} left out`),
-          h("div.mono", { style: { marginTop: "6px" } }, dropped.join(", "))),
-        h("details.card.audit", { open: failed > 0 },
-          h("summary.card-head", h("h2", "Audit"), h("span.spacer"),
-            h("span.pill", { class: failed ? "bad" : "ok" }, failed ? `${failed} failed` : "All passed")),
-          h("ul.checks",
-            // Failures first, so they are the first thing seen when the list opens.
-            [...checks].sort((a, b) => a.passed - b.passed).map(c => h("li",
-              h("span.ico", { class: c.passed ? "ok" : "bad", "aria-label": c.passed ? "Passed" : "Failed" }, c.passed ? "✓" : "✕"),
-              h("div", h("div.name", CHECK_NAMES[c.check] || sentence(c.check)), c.detail && h("div.detail", c.detail)))))))));
+            h("button", { type: "button", onclick: doExport }, "Export again")),
+          dropped.length > 0 && h("p.small.muted", `${dropped.length} low-relevance lines were left out to fit one page.`)),
+        h("div.card.stack",
+          h("h2", "Ask for a change"),
+          chatMessages,
+          h("form.stack", { onsubmit: async event => {
+            event.preventDefault();
+            const input = event.target.elements.message;
+            const send = event.target.querySelector("button");
+            const out = await withBusy(send, "Thinking", () => api(`/api/runs/${runId}/chat`, {
+              method: "POST", body: { message: input.value },
+            }), errors);
+            if (out) {
+              input.value = "";
+              mount(chatMessages, h("p.small.muted", out.message));
+              showProposal(out);
+            }
+          } },
+            h("textarea", { name: "message", required: true, rows: 3,
+              placeholder: "Swap a bullet, tighten wording, or move a skill." }),
+            h("button.primary", { type: "submit" }, "Propose change"))),
+        proposalHost,
+        h("div.card.stack",
+          h("h2", "Version history"),
+          h("div.row", versionSelect,
+            h("button.small", { type: "button", onclick: async () => {
+              const version = versionSelect.value;
+              await api(`/api/jobs/${runId}/versions/${version}/export`, { method: "POST" });
+              toast(`Version ${version} exported`);
+            } }, "Export version")),
+          h("div.row",
+            h("a.small", { href: `/api/jobs/${runId}/versions/${versionSelect.value}/files/pdf`, target: "_blank" }, "Version PDF"),
+            h("a.small", { href: `/api/jobs/${runId}/versions/${versionSelect.value}/files/docx`, target: "_blank" }, "Version DOCX"))))));
   }
 
-  go.addEventListener("click", async () => {
-    const out = await withBusy(go, "Rendering, converting to PDF and fitting to the page limit",
-      () => api(`/api/runs/${runId}/export`, { method: "POST" }), errors);
-    if (out) {
-      run = out.run; files = out.files; dropped = out.dropped || [];
-      draw();
-    }
-  });
+  async function doExport(event) {
+    const button = event?.currentTarget || event;
+    const out = await withBusy(button, "Rendering and validating", () => api(`/api/runs/${runId}/export`, { method: "POST" }), errors);
+    if (out) await refresh();
+  }
 
   mount(view,
     stepper(runId, "export"),
-    pageHead("Export", [run.company, run.role_title].filter(Boolean).join(" · ") || "Untitled run",
-      h("a.btn", { href: `#/run/${runId}/review` }, "Back to review"), go),
-    errors,
-    body);
+    pageHead("Export and edit", [run.company, run.role_title].filter(Boolean).join(" · ") || "Untitled run",
+      h("a.btn", { href: `#/run/${runId}/review` }, "Back to review"),
+      h("button.primary", { type: "button", onclick: doExport }, files.length ? "Export again" : "Export")),
+    errors, body);
   draw();
-}
-
-function sentence(key) {
-  const s = key.replace(/_/g, " ");
-  return s[0].toUpperCase() + s.slice(1);
 }

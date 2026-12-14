@@ -11,6 +11,8 @@ lay it out the way Word does, plus the fixes the importer applies to the text:
    characters) or moved to the end of the line above (a stray paragraph break).
 3. A bulleted paragraph's mark loses bold and italic. The mark only styles the
    bullet glyph; Word draws it upright anyway, LibreOffice slants it.
+4. Body headings and content become left-aligned for a single-column ATS-safe
+   layout. Header/footer alignment and right-side tab stops stay unchanged.
 
 Nothing else changes: styles, fonts, sizes, spacing, numbering, borders, the
 page header and every other property stay as they are. The template is built
@@ -24,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
@@ -37,6 +40,7 @@ class NormalizeReport:
     tab_lines: list[int] = field(default_factory=list)  # paragraph indexes given a right tab
     text_fixes: list[str] = field(default_factory=list)
     upright_bullets: list[int] = field(default_factory=list)
+    left_aligned: list[int] = field(default_factory=list)
 
 
 def upright_bullet(p_el) -> bool:
@@ -174,6 +178,12 @@ def normalize_docx(src: Path, dst: Path) -> NormalizeReport:
     section = None
     prev_skill = None
     for idx, p in enumerate(doc.paragraphs):
+        alignment = p.alignment
+        if alignment is None and p.style is not None:
+            alignment = p.style.paragraph_format.alignment
+        if alignment not in (None, WD_ALIGN_PARAGRAPH.LEFT):
+            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            report.left_aligned.append(idx)
         key = _section_of(p)
         if key:
             section, prev_skill = key, None

@@ -6,35 +6,43 @@ through app.state.llm_factory, so tests can swap in a fake.
 
 from __future__ import annotations
 
+import io
 import logging
 import re
 import shutil
+import zipfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Callable, Literal
 
-from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.types import Scope
 from pydantic import BaseModel, Field
+from starlette.types import Scope
 
 from tailor import ROOT
 from tailor.config import Settings, load_settings
+from tailor.db import Database
+from tailor.db.discover import discover_skills
+from tailor.db.jobs import JobStore
+from tailor.db.skills import SkillInput, SkillStore, master_sources
+from tailor.db.versions import VersionStore
+from tailor.editor import EditError, EditOperation, VersionedEditor
 from tailor.importer.docx_import import carry_ids, import_docx
+from tailor.jobs.worker import JobWorker
 from tailor.llm.base import CachedLLM, LLMError
-from tailor.models import BulletStatus, Decision, MasterResume
+from tailor.models import MasterResume
 from tailor.pipeline import run as pipeline
 from tailor.pipeline.run import JDError
-from tailor.pipeline.match import Matcher
-from tailor.pipeline.rewrite import apply_bold, recheck_edit
-from tailor.pipeline.select import select
 from tailor.render.docx_render import RenderError
+from tailor.render.edit_map import pdf_edit_map
 from tailor.render.fit import export, export_basename
 from tailor.render.fonts import FontError
 from tailor.render.pdf import PdfError, page_image
-from tailor.template.build import TemplateError
 from tailor.store import Store, StoreError
+from tailor.template.build import TemplateError
 
 log = logging.getLogger("tailor")
 
@@ -59,9 +67,24 @@ class NewRun(BaseModel):
     industry: str = Field(default="", max_length=40)
 
 
-class Decisions(BaseModel):
-    decisions: dict[str, Literal["pending", "approved", "rejected"]] = {}
-    categories: dict[str, str] = {}
+class NewJobs(BaseModel):
+    jd: str = Field(default="", max_length=60_000)
+    urls: list[str] = Field(default_factory=list, max_length=50)
+    company: str = Field(default="", max_length=120)
+    role_title: str = Field(default="", max_length=120)
+    industry: str = Field(default="", max_length=40)
+
+
+class PasteJob(BaseModel):
+    jd: str = Field(min_length=40, max_length=60_000)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=3, max_length=4000)
+
+
+class SnapshotRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
 
 
 class BulletAction(BaseModel):
@@ -87,13 +110,43 @@ def _diff_masters(old: MasterResume | None, new: MasterResume) -> dict:
     }
 
 
+def _job_json(record) -> dict:
+    return {
+        "run_id": record.run_id, "company": record.company, "role_title": record.role_title,
+        "status": record.status, "url": record.url, "location": record.location,
+        "platform": record.platform, "score": record.score, "flags": record.flags,
+        "progress": record.progress, "error": record.error, "created_at": record.created_at,
+    }
+
+
 def create_app(settings: Settings | None = None,
                llm_factory: Callable[[Settings], CachedLLM] | None = None) -> FastAPI:
     settings = settings or load_settings()
-    app = FastAPI(title="Resume Tailor", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+    @asynccontextmanager
+    async def lifespan(application):
+        if settings.worker_enabled:
+            application.state.job_worker.start()
+        yield
+        application.state.job_worker.stop()
+
+    app = FastAPI(title="Resume Tailor", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.settings = settings
     app.state.llm_factory = llm_factory or _default_llm_factory
     store = Store(settings.master_json, settings.runs_dir)
+    skills = SkillStore(Database(settings.database_path or settings.runs_dir.parent / "tailor.db"))
+    app.state.skill_store = skills
+    jobs = JobStore(skills.database)
+    app.state.job_store = jobs
+    versions = VersionStore(skills.database)
+    editor = VersionedEditor(settings, store, versions)
+    app.state.version_store = versions
+    app.state.editor = editor
+    worker = JobWorker(settings, store, skills, jobs, lambda s: llm())
+    app.state.job_worker = worker
+
+    if store.has_master():
+        skills.sync_master(store.load_master())
 
     def llm() -> CachedLLM:
         try:
@@ -184,6 +237,7 @@ def create_app(settings: Settings | None = None,
     def put_master(master: MasterResume):
         from_import = not store.has_master()  # first save of a draft brings its layout
         warnings = store.save_master(master, from_import=from_import)
+        skills.sync_master(master)
         return {"saved": True, "warnings": warnings}
 
     @app.post("/api/master/import")
@@ -220,8 +274,201 @@ def create_app(settings: Settings | None = None,
     def accept_draft():
         draft = store.load_draft()
         warnings = store.save_master(draft, from_import=True)
+        skills.sync_master(draft)
         store.draft_json.unlink(missing_ok=True)
         return {"saved": True, "warnings": warnings}
+
+    # ----- skills -----
+    @app.get("/api/skills")
+    def list_skills(q: str = "", category: str = ""):
+        master = store.load_master()
+        return {
+            "skills": skills.list(q, category),
+            "sources": {source_id: values["label"] for source_id, values in master_sources(master).items()},
+            "categories": skills.categories(),
+        }
+
+    @app.post("/api/skills")
+    def create_skill(body: SkillInput):
+        try:
+            return skills.create(body, store.load_master())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.put("/api/skills/{skill_id}")
+    def update_skill(skill_id: int, body: SkillInput):
+        try:
+            return skills.update(skill_id, body, store.load_master())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.delete("/api/skills/{skill_id}")
+    def delete_skill(skill_id: int):
+        try:
+            skills.delete(skill_id)
+            return {"deleted": skill_id}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/skills/discover")
+    def discover():
+        return discover_skills(llm(), store.load_master(), skills)
+
+    # ----- collaborative versions -----
+    @app.get("/api/jobs/{run_id}/versions")
+    def list_versions(run_id: str):
+        versions.ensure_initial(store, run_id)
+        return [{"version": record.version, "name": record.name, "created_at": record.created_at,
+                 "operations": record.operations} for record in versions.list(run_id)]
+
+    @app.post("/api/jobs/{run_id}/versions")
+    def snapshot(run_id: str, body: SnapshotRequest):
+        tailored, master, _ = load(run_id)
+        record = versions.create(run_id, tailored, master, [], body.name)
+        return {"version": record.version, "name": record.name}
+
+    @app.post("/api/jobs/{run_id}/undo")
+    def undo(run_id: str):
+        current = jobs.get(run_id).current_version
+        if current <= 1:
+            raise HTTPException(400, "Nothing to undo.")
+        tailored, master, _ = versions.get(run_id, current - 1)
+        versions.set_current(run_id, current - 1)
+        store.save_run(tailored)
+        export(tailored, master, settings, store.find_run(run_id), basename=export_basename(master, tailored))
+        return tailored
+
+    @app.post("/api/jobs/{run_id}/redo")
+    def redo(run_id: str):
+        current = jobs.get(run_id).current_version
+        available = [record.version for record in versions.list(run_id)]
+        if current + 1 not in available:
+            raise HTTPException(400, "Nothing to redo.")
+        tailored, master, _ = versions.get(run_id, current + 1)
+        versions.set_current(run_id, current + 1)
+        store.save_run(tailored)
+        export(tailored, master, settings, store.find_run(run_id), basename=export_basename(master, tailored))
+        return tailored
+
+    @app.post("/api/jobs/{run_id}/versions/{version}/export")
+    def export_version(run_id: str, version: int):
+        tailored, master, _ = versions.get(run_id, version)
+        directory = store.find_run(run_id) / "versions" / str(version)
+        result = export(tailored, master, settings, directory, basename=export_basename(master, tailored))
+        return {"pages": result.pages, "version": version,
+                "files": sorted(p.name for p in directory.iterdir() if p.suffix in (".docx", ".pdf"))}
+
+    @app.get("/api/jobs/{run_id}/versions/{version}/files/{kind}")
+    def download_version(run_id: str, version: int, kind: Literal["docx", "pdf"]):
+        directory = store.find_run(run_id) / "versions" / str(version)
+        files = sorted(directory.glob(f"*.{kind}"))
+        if not files:
+            raise HTTPException(404, "Export this version first.")
+        return FileResponse(files[0], filename=files[0].name)
+
+    @app.post("/api/runs/{run_id}/chat")
+    def chat(run_id: str, body: ChatRequest):
+        try:
+            return editor.chat(run_id, body.message, llm())
+        except EditError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/runs/{run_id}/operations")
+    def operations(run_id: str, body: list[EditOperation]):
+        try:
+            return editor.propose(run_id, body)
+        except EditError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/proposals/{token}/apply")
+    def apply_proposal(token: str):
+        try:
+            tailored, _, version, _ = editor.apply(token)
+            jobs.status(tailored.run_id, "reviewed")
+            return {"run": tailored, "version": version}
+        except (EditError, ValueError) as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/proposals/{token}/preview/{page}.png")
+    def proposal_preview(token: str, page: int):
+        try:
+            proposal = versions.proposal(token)
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+        pdf = Path(proposal.directory) / "proposal.pdf"
+        if not pdf.exists():
+            raise HTTPException(404, "No proposal PDF.")
+        image = page_image(pdf, page, Path(proposal.directory) / f"preview-{page}.png")
+        return FileResponse(image, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    # ----- batch jobs -----
+    @app.post("/api/jobs")
+    def create_jobs(body: NewJobs):
+        if not body.urls and len(body.jd.strip()) < 40:
+            raise HTTPException(422, "Paste a full job description or provide at least one job URL.")
+        records = []
+        for url in body.urls:
+            records.append(jobs.create(url=url.strip(), company=body.company.strip(),
+                                       role_title=body.role_title.strip(), industry=body.industry.strip()))
+        if body.jd.strip():
+            records.append(jobs.create(jd=body.jd.strip(), company=body.company.strip(),
+                                       role_title=body.role_title.strip(), industry=body.industry.strip()))
+        worker.notify()
+        return [_job_json(record) for record in records]
+
+    @app.get("/api/jobs")
+    def list_jobs(status: str = "", minimum_score: float = 0, sort: str = "score"):
+        return [_job_json(record) for record in jobs.list(status=status, minimum_score=minimum_score, sort=sort)]
+
+    @app.get("/api/jobs/export.zip")
+    def export_jobs_zip():
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for record in jobs.list(status="exported"):
+                _, _, directory = load(record.run_id)
+                for path in sorted(directory.glob("*.docx")) + sorted(directory.glob("*.pdf")):
+                    archive.write(path, path.name)
+        return Response(buffer.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": 'attachment; filename="resume-tailor-jobs.zip"'})
+
+    @app.get("/api/jobs/{run_id}")
+    def get_job(run_id: str):
+        try:
+            return _job_json(jobs.get(run_id))
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+
+    @app.post("/api/jobs/{run_id}/paste")
+    def paste_job(run_id: str, body: PasteJob):
+        jobs.paste(run_id, body.jd.strip())
+        worker.notify()
+        return _job_json(jobs.get(run_id))
+
+    @app.post("/api/jobs/{run_id}/tailor")
+    def requeue_job(run_id: str):
+        jobs.requeue(run_id)
+        worker.notify()
+        return _job_json(jobs.get(run_id))
+
+    @app.post("/api/jobs/{run_id}/reviewed")
+    def reviewed_job(run_id: str):
+        jobs.status(run_id, "reviewed")
+        return _job_json(jobs.get(run_id))
+
+    @app.post("/api/jobs/{run_id}/export")
+    def export_job(run_id: str):
+        jobs.get(run_id)
+        tailored, master, directory = load(run_id)
+        base = export_basename(master, tailored)
+        for old in list(directory.glob("*.docx")) + list(directory.glob("*.pdf")):
+            old.unlink()
+        tailored.dropped_ids = []
+        result = export(tailored, master, settings, directory, basename=base)
+        store.save_run(tailored)
+        jobs.complete(tailored, status="exported")
+        return {"run": tailored, "files": sorted(p.name for p in directory.iterdir()
+                if p.suffix in (".docx", ".pdf")), "pages": result.pages,
+                "job": _job_json(jobs.get(run_id))}
 
     # ----- runs -----
     @app.get("/api/runs")
@@ -232,8 +479,10 @@ def create_app(settings: Settings | None = None,
     def new_run(body: NewRun):
         master = store.load_master()
         t = pipeline.analyze(master, body.jd, llm(), settings, company=body.company.strip(),
-                             role_title=body.role_title.strip(), industry=body.industry.strip())
+                             role_title=body.role_title.strip(), industry=body.industry.strip(),
+                             skill_store=skills)
         store.save_run(t, master, body.jd)
+        jobs.record(t)
         return t
 
     @app.get("/api/runs/{run_id}")
@@ -253,20 +502,10 @@ def create_app(settings: Settings | None = None,
         store.delete_run(run_id)
         return {"deleted": run_id}
 
-    @app.post("/api/runs/{run_id}/decisions")
-    def decisions(run_id: str, body: Decisions):
-        t, m, _ = load(run_id)
-        pipeline.decide(t, body.decisions, body.categories)
-        # Re-order now so the Fit screen can show where approved items will go.
-        matcher = Matcher.from_requirements(t.requirements, settings.lexicon())
-        select(m, matcher, t.missing_skills_review)
-        store.save_run(t)
-        return t
-
     @app.post("/api/runs/{run_id}/rewrite")
     def rewrite(run_id: str):
         t, m, _ = load(run_id)
-        pipeline.rewrite(t, m, llm(), settings)
+        pipeline.rewrite(t, m, llm(), settings, skill_store=skills)
         t.dropped_ids = []
         store.save_run(t)
         return t
@@ -278,20 +517,18 @@ def create_app(settings: Settings | None = None,
         if idx is None:
             raise HTTPException(404, "No such bullet in this run.")
         b = t.bullets[idx]
-        approved = [i.term for i in t.missing_skills_review if i.decision == Decision.approved]
-        lexicon, rules = settings.lexicon(), settings.lint_rules()
-        if body.action == "revert":
-            b = b.model_copy(update={"final_text": b.original_text, "status": BulletStatus.original, "issues": []})
-        elif body.action == "edit":
-            if not body.text or not body.text.strip():
-                raise HTTPException(400, "Edited text is empty.")
-            b = recheck_edit(b, body.text, approved, lexicon, rules)
-        matcher = Matcher.from_requirements(t.requirements, lexicon)
-        ranked = select(m, matcher, t.missing_skills_review).ranked_terms
-        apply_bold([b], ranked, lexicon, rules)
-        t.bullets[idx] = b
-        store.save_run(t)
-        return b
+        if body.action == "accept":
+            store.save_run(t)
+            return b
+        if body.action == "edit" and (not body.text or not body.text.strip()):
+            raise HTTPException(400, "Edited text is empty.")
+        text = b.original_text if body.action == "revert" else body.text.strip()
+        proposal = editor.propose(run_id, [EditOperation(op="rewrite_bullet", source_id=source_id, text=text)])
+        if not proposal["valid"]:
+            raise HTTPException(400, {"message": "This edit breaks a validation rule.",
+                                      "issues": proposal["issues"], "alternative": proposal.get("alternative")})
+        tailored, _, _, _ = editor.apply(proposal["token"])
+        return next(b for b in tailored.bullets if b.source_id == source_id)
 
     @app.post("/api/runs/{run_id}/export")
     def do_export(run_id: str):
@@ -302,6 +539,11 @@ def create_app(settings: Settings | None = None,
         t.dropped_ids = []
         res = export(t, m, settings, d, basename=base)
         store.save_run(t)
+        try:
+            jobs.get(run_id)
+            jobs.complete(t, status="exported")
+        except ValueError:
+            jobs.record(t)
         return {"run": t, "files": sorted(p.name for p in d.iterdir() if p.suffix in (".docx", ".pdf")),
                 "pages": res.pages, "dropped": res.dropped}
 
@@ -333,6 +575,14 @@ def create_app(settings: Settings | None = None,
         except IndexError as e:
             raise HTTPException(404, str(e)) from e
         return FileResponse(img, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/runs/{run_id}/edit-map")
+    def edit_map(run_id: str):
+        tailored, _, directory = load(run_id)
+        pdfs = sorted(directory.glob("*.pdf"))
+        if not pdfs:
+            raise HTTPException(404, "Export a PDF before enabling inline editing.")
+        return pdf_edit_map(pdfs[0], tailored)
 
     # ----- UI -----
     ui_dir = ROOT / "ui"

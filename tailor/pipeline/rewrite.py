@@ -12,8 +12,9 @@ import json
 from dataclasses import dataclass, field
 
 from tailor.llm.base import CachedLLM, LLMError
-from tailor.models import BulletStatus, Issue, Severity, TailoredBullet
+from tailor.models import BulletStatus, Issue, LayoutTokens, Severity, TailoredBullet
 from tailor.pipeline.match import Matcher
+from tailor.render.lines import LineMetricsError, bullet_capacity, measure_bullet, measure_bullets
 from tailor.validate.bold import check_bold, choose_bold
 from tailor.validate.facts import check_facts
 from tailor.validate.lexicon import Lexicon
@@ -36,7 +37,8 @@ Hard rules:
 - Start each bullet with a strong past-tense action verb. Do not start two bullets
   with the same verb. Avoid these verbs, already used elsewhere: {used_verbs}.
 - Vary sentence shape; do not end several bullets with ", resulting in ...".
-- Keep the length within 10 percent of the original.
+- Each bullet must fit exactly one rendered line within its supplied max_width_points.
+  Tighten wording where needed while preserving every fact.
 - No em dashes or en dashes. Use commas or semicolons.
 - Never use: {banned}.
 
@@ -90,6 +92,7 @@ def rewrite_bullets(
     approved_for_bullets: list[str],
     bold_terms: list[str],
     rewrite_ids: set[str] | None = None,
+    layout: LayoutTokens | None = None,
 ) -> RewriteOutcome:
     """Rewrite the bullets whose ids are in rewrite_ids (default: role and project bullets)."""
     calls_before = llm.calls
@@ -104,7 +107,8 @@ def rewrite_bullets(
 
     payload = {"bullets": [
         {"id": b.source_id, "text": b.original_text,
-         "focus_terms": [r.term for r in matcher.text_hits(b.original_text)]}
+         "focus_terms": [r.term for r in matcher.text_hits(b.original_text)],
+         **({"max_width_points": round(bullet_capacity(b, layout), 2)} if layout else {})}
         for b in targets
     ]}
     others = [first_verb(b.original_text) for b in work if b.source_id not in by_id]
@@ -129,6 +133,16 @@ def rewrite_bullets(
                 continue
             errs = [i for i in validate_rewrite(b.original_text, text, approved_for_bullets,
                                                 lexicon, rules, sid) if i.severity == Severity.error]
+            if layout and text is not None:
+                try:
+                    measured = measure_bullet(b.model_copy(update={"final_text": text}), layout)
+                    if measured.estimated_lines != 1:
+                        errs.append(Issue(
+                            bullet_id=sid, code="line_length",
+                            message=f"Measures {measured.width_points} pt across about {measured.estimated_lines} "
+                                    f"lines; one line allows {measured.available_points} pt."))
+                except LineMetricsError:
+                    pass
             if errs:
                 problems[sid] = errs
         # Verb variety across the whole resume, using the text each bullet would have.
@@ -174,6 +188,11 @@ def rewrite_bullets(
             b.status = BulletStatus.rewritten
 
     apply_bold(work, bold_terms, lexicon, rules)
+    if layout:
+        try:
+            measure_bullets(work, layout)
+        except LineMetricsError:
+            pass
     outcome.llm_calls = llm.calls - calls_before
     return outcome
 

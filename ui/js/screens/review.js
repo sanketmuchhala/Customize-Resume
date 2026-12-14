@@ -20,7 +20,7 @@ export async function render(view, runId) {
 
   if (!rewritten) {
     mount(view, stepper(runId, "review"), pageHead("Review bullets"),
-      emptyState("Not rewritten yet", "Decide on the missing skills first, then run the rewrite.",
+      emptyState("Not rewritten yet", "Review the match and gaps, then run the rewrite.",
         h("a.btn.primary", { href: `#/run/${runId}/fit` }, "Go to fit")));
     return;
   }
@@ -117,6 +117,10 @@ export async function render(view, runId) {
           h("div.text", b.original_text)),
         h("div",
           h("div.side-label", "Tailored", h("span.pill", { class: cls }, label),
+            b.line && h("span.pill", {
+              class: (b.line.actual_lines ?? b.line.estimated_lines) === 1 ? "ok" : "warn",
+              title: `${Math.round(b.line.utilization * 100)}% of the measured line capacity`,
+            }, `${b.line.actual_lines ?? b.line.estimated_lines} line · ${b.line.width_points}/${b.line.available_points} pt`),
             seen.has(b.source_id) && h("span.pill.ok", "Reviewed")),
           right,
           b.issues.length > 0 && h("div.issues", b.issues.map(i =>
@@ -160,7 +164,8 @@ export async function render(view, runId) {
   const warnings = run.bullets.filter(b => b.issues.length).length;
   const failed = run.audit_report.checks.filter(c => !c.passed);
 
-  const acceptAll = h("button.ghost.small", { type: "button", onclick: () => {
+  const acceptAll = h("button.ghost.small", { type: "button", onclick: async () => {
+    await api(`/api/jobs/${runId}/reviewed`, { method: "POST" });
     for (const b of run.bullets) seen.add(b.source_id);
     localStorage.setItem(seenKey, JSON.stringify([...seen]));
     updateProgress();

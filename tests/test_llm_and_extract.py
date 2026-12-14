@@ -99,8 +99,11 @@ def test_injection_jd_cannot_add_fabricated_content(tmp_path):
     # Kubernetes is really in the visible JD, so it may be a JD term.
     assert "Kubernetes" in req.tools
     assert req.seniority == "unknown"
-    assert set(req.model_dump()) == {"skills", "tools", "frameworks", "certifications",
-                                      "keywords", "seniority", "industry"}
+    assert set(req.model_dump()) == {
+        "skills", "preferred_skills", "tools", "frameworks", "certifications", "keywords",
+        "seniority", "industry", "years_required", "education_required", "location",
+        "remote_policy", "clearance_required", "citizenship_required",
+    }
 
 
 @pytest.mark.parametrize("term", ["ISO 27001", "Windows 11", "SOC 2", "NIST SP 800-53", "Python 3",

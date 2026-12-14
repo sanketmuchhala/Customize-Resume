@@ -33,7 +33,7 @@ from tailor.template.normalize import NormalizeReport, _label_start, _tokens, no
 from tailor.validate.lexicon import Lexicon
 
 # Bump to rebuild cached templates after a change to this module or normalize.py.
-BUILDER_VERSION = "5"
+BUILDER_VERSION = "8"
 
 W_R, W_T, W_TAB, W_RPR = qn("w:r"), qn("w:t"), qn("w:tab"), qn("w:rPr")
 W_HYPERLINK = qn("w:hyperlink")
@@ -41,6 +41,9 @@ XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 LINE_KINDS = {"role_title", "role_company", "edu_degree", "edu_school", "project_header"}
 TEXT_KINDS = {"role_bullet", "edu_detail", "project_bullet", "summary", "cert_line", "project_inline"}
+# Lines the pipeline never rewrites. When one renders with exactly its original text, the
+# original paragraph is used as is, so inline links and mixed bold survive.
+VERBATIM_KINDS = {"edu_degree", "edu_school", "edu_detail", "project_header", "cert_line"}
 KEEP_NEXT = {"heading", "role_title", "role_company", "edu_degree", "edu_school", "project_header"}
 
 
@@ -150,6 +153,13 @@ class Variant:
     kind: str
     slots: dict[str, Slot] = field(default_factory=dict)
     link: bool = False  # the right side is a hyperlink
+    text: str = ""  # original text, whitespace collapsed; set for VERBATIM_KINDS only
+
+
+def para_text(p_el) -> str:
+    """Visible text of a paragraph element, tabs as spaces, whitespace collapsed."""
+    parts = [" " if el.tag == W_TAB else (el.text or "") for el in p_el.iter(W_T, W_TAB)]
+    return " ".join("".join(parts).split())
 
 
 def _all_runs(p_el) -> list:
@@ -237,6 +247,11 @@ def _templatize_skill(p_el, var: str) -> tuple[object, Variant]:
     p = _new_para_like(p_el, False)
     for r in label_runs:
         p.append(copy.deepcopy(r))
+    # The renderer puts one space after the label, so drop any the label run already ends with
+    # ("Skills: " + " Python" would print two).
+    texts = [t for t in p.iter(W_T)]
+    if texts and texts[-1].text:
+        texts[-1].text = texts[-1].text.rstrip()
     rpr, b, i = _first_text_rpr(rest) if rest else (label_runs[-1].find(W_RPR), False, False)
     if rest == [] and rpr is not None:
         rpr = _rpr_variant(rpr, False, False)
@@ -291,6 +306,8 @@ def build_template(reference: Path, out: Path) -> TemplateMeta:
         else:
             by_section.setdefault(ref.section, []).append(ref)
 
+    verbatim: list[tuple[object, object, str]] = []
+
     def tmpl(ref: ParaRef, var: str, key: str):
         p_el = paras[ref.index]._p
         if ref.kind in LINE_KINDS:
@@ -300,10 +317,31 @@ def build_template(reference: Path, out: Path) -> TemplateMeta:
         else:
             p, v = _templatize_text(p_el, var, ref.kind)
         v.kind = ref.kind
+        if ref.kind in VERBATIM_KINDS:
+            text = para_text(p_el)
+            if "{{" not in text and "{%" not in text and "}}" not in text and "%}" not in text:
+                v.text = text
+                original = copy.deepcopy(p_el)
+                if ref.kind in KEEP_NEXT:
+                    Paragraph(original, None).paragraph_format.keep_with_next = True
+                verbatim.append((p, original, var))
         meta.variants[key] = asdict(v)
         return p
 
+    # Lines above the first section heading (name, headline, contact line) are not tailored:
+    # keep them exactly as written. A resume that puts them in the page header has none here.
     new_body: list = []
+    first_heading = min((headings[sec] for sec in headings), key=lambda el: list(body).index(el), default=None)
+    if first_heading is not None:
+        for child in body:
+            if child is first_heading:
+                break
+            if child.tag == qn("w:sectPr"):
+                continue
+            text = "".join(t.text or "" for t in child.iter(W_T))
+            if "{{" in text or "{%" in text:
+                raise TemplateError("The lines above the first section use {{ or {%, which the template cannot keep.")
+            new_body.append(copy.deepcopy(child))
     for section in master.order.sections:
         refs = by_section.get(section, [])
         heading = copy.deepcopy(headings[section])
@@ -379,6 +417,12 @@ def build_template(reference: Path, out: Path) -> TemplateMeta:
     body.extend(new_body)
     if sect is not None:
         body.append(sect)
+    # {%p if var.verbatim %} original {%p else %} slotted copy {%p endif %}
+    for p, original, var in verbatim:
+        p.addprevious(_tag_para(f"{{%p if {var}.verbatim %}}"))
+        p.addprevious(original)
+        p.addprevious(_tag_para("{%p else %}"))
+        p.addnext(_tag_para("{%p endif %}"))
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out))
     return meta

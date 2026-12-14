@@ -5,9 +5,12 @@ by LibreOffice, rasterized at 150 dpi with pdftoppm, and compared: same page cou
 same text, and at most MAX_PAGE_DIFF of pixels different on any page.
 
 The first test uses the synthetic resume and runs anywhere LibreOffice and Poppler
-are installed. The second uses your own resume from data/ and is skipped when it
-is not there (data/ is never committed).
+are installed. The second uses your own resume from data/ when
+TAILOR_REAL_RESUME_TESTS=1 is set, so a missing licensed font produces an explicit
+local integration failure instead of breaking the portable suite.
 """
+
+import os
 
 import pytest
 
@@ -47,6 +50,8 @@ def test_golden_synthetic_resume(tmp_path, tools):
 
 
 def test_golden_real_resume(tmp_path, tools):
+    if os.environ.get("TAILOR_REAL_RESUME_TESTS") != "1":
+        pytest.skip("set TAILOR_REAL_RESUME_TESTS=1 after installing the real resume's licensed fonts")
     soffice, pdftoppm = tools
     settings = load_settings()
     if not settings.master_docx.exists() or not settings.master_json.exists():

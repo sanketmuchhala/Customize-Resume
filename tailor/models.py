@@ -12,7 +12,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 # ---------- Layout (read from the master docx, then locked) ----------
 
 
@@ -49,6 +48,7 @@ class ParaStyle(BaseModel):
     before_auto: bool = False  # Word "Auto" spacing before
     after_auto: bool = False
     left_indent: float | None = None
+    right_indent: float | None = None
     hanging_indent: float | None = None
     style_name: str | None = None  # paragraph style in the source docx
     num_id: int | None = None  # numbering (bullet) definition in the source docx
@@ -168,6 +168,7 @@ class Certification(BaseModel):
     name: str
     issuer: str | None = None
     date: str | None = None  # as written, e.g. "Issued Sep 2026"
+    sep: str | None = None  # separator between name and issuer as written; None means " | "
 
 
 class Skill(BaseModel):
@@ -245,16 +246,23 @@ class JobRequirements(BaseModel):
     """Structured requirements pulled from a JD. Holds no free text from the JD."""
 
     skills: list[Term] = Field(default_factory=list, max_length=60)
+    preferred_skills: list[Term] = Field(default_factory=list, max_length=60)
     tools: list[Term] = Field(default_factory=list, max_length=60)
     frameworks: list[Term] = Field(default_factory=list, max_length=30)
     certifications: list[Term] = Field(default_factory=list, max_length=20)
     keywords: list[Term] = Field(default_factory=list, max_length=40)
     seniority: Literal["intern", "junior", "mid", "senior", "lead", "manager", "unknown"] = "unknown"
     industry: str = Field(default="unknown", max_length=40)
+    years_required: float | None = Field(default=None, ge=0, le=50)
+    education_required: str = Field(default="", max_length=100)
+    location: str = Field(default="", max_length=100)
+    remote_policy: Literal["remote", "hybrid", "onsite", "unknown"] = "unknown"
+    clearance_required: bool = False
+    citizenship_required: bool = False
 
     def all_terms(self) -> list[str]:
         seen: dict[str, str] = {}
-        for t in self.skills + self.tools + self.frameworks + self.certifications + self.keywords:
+        for t in self.skills + self.preferred_skills + self.tools + self.frameworks + self.certifications + self.keywords:
             seen.setdefault(t.lower(), t)
         return list(seen.values())
 
@@ -316,6 +324,14 @@ class BulletStatus(str, Enum):
     fallback = "fallback"  # rewrite failed checks twice, original kept
 
 
+class LineMeasurement(BaseModel):
+    width_points: float
+    available_points: float
+    utilization: float
+    estimated_lines: int
+    actual_lines: int | None = None
+
+
 class TailoredBullet(BaseModel):
     source_id: str
     parent_id: str  # role, project or education source_id ("summary" for the summary)
@@ -323,8 +339,59 @@ class TailoredBullet(BaseModel):
     final_text: str
     status: BulletStatus = BulletStatus.original
     score: float = 0.0
+    impact_score: float = 0.0
     bold_terms: list[str] = []
+    line: LineMeasurement | None = None
     issues: list[Issue] = []
+
+
+class SkillGap(BaseModel):
+    term: str
+    kind: str
+    reason: str
+
+
+class SkillPlacement(BaseModel):
+    source_id: str
+    term: str
+    category: str
+    reason: str
+
+
+class SkillScore(BaseModel):
+    source_id: str
+    name: str
+    overall: float
+    recency: float
+    proficiency: float
+    evidence: float
+    demand: float
+    reason: str
+
+
+class ScoreComponent(BaseModel):
+    key: str
+    label: str
+    weight: float
+    value: float
+    points: float
+    reason: str
+
+
+class HardFlag(BaseModel):
+    code: str
+    message: str
+
+
+class MatchBreakdown(BaseModel):
+    overall: float
+    components: list[ScoreComponent]
+    strengths: list[str]
+    gaps: list[str]
+    flags: list[HardFlag]
+    verdict: str
+    reason: str
+    skills: list[SkillScore]
 
 
 class FitResult(BaseModel):
@@ -332,6 +399,7 @@ class FitResult(BaseModel):
     matched: list[str] = []
     missing: list[str] = []
     coverage: float = 0.0  # share of JD terms found in the master, 0 to 1
+    breakdown: MatchBreakdown | None = None
 
 
 class TailoredResume(BaseModel):
@@ -346,7 +414,11 @@ class TailoredResume(BaseModel):
     model: str
     requirements: JobRequirements
     fit: FitResult
-    missing_skills_review: list[MissingSkill] = []
+    missing_skills_review: list[MissingSkill] = []  # legacy runs only
+    gaps: list[SkillGap] = []
+    skill_placements: list[SkillPlacement] = []
+    database_skills: list[Skill] = []
+    skill_relevance: dict[str, float] = {}
     # Selected content in output order; every entry keeps its source_id.
     role_ids: list[str] = []
     project_ids: list[str] = []
@@ -358,4 +430,5 @@ class TailoredResume(BaseModel):
     layout: LayoutTokens
     audit_report: AuditReport = AuditReport()
     page_count: int | None = None
-    dropped_ids: list[str] = []  # removed by the fit loop
+    policy_dropped_ids: list[str] = []  # excluded by a configured role maximum
+    dropped_ids: list[str] = []  # removed by the rendered-page fit loop

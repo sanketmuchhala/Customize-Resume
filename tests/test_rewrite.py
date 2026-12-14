@@ -123,6 +123,29 @@ def test_retry_can_fix_a_bullet(tmp_path, master, settings):
     assert outcome.retried and not outcome.fell_back
 
 
+def test_overwide_bullet_is_tightened_on_retry(tmp_path, master, settings):
+    original = "Triaged 150+ weekly SIEM alerts in Splunk and escalated confirmed incidents"
+    short = "Triaged 150+ weekly SIEM alerts in Splunk"
+
+    def wide_then_tight(step, messages):
+        out = []
+        for b in bullets_in(messages):
+            text = b["text"]
+            if text == original:
+                retry = "problems_with_your_last_version" in b
+                text = short if retry else original + " with weekly SIEM alerts in Splunk" * 12
+            out.append({"id": b["id"], "text": text})
+        return {"bullets": out}
+
+    llm, _ = make_llm(tmp_path, wide_then_tight)
+    t = run.analyze(master, CLEAN_JD, llm, settings)
+    outcome = run.rewrite(t, master, llm, settings)
+    b = next(x for x in t.bullets if x.original_text == original)
+    assert b.final_text == short and b.status == BulletStatus.rewritten
+    assert b.line.estimated_lines == 1 and b.line.width_points <= b.line.available_points
+    assert b.source_id in outcome.retried
+
+
 def test_changed_or_missing_ids_fall_back(tmp_path, master, settings):
     def renames_ids(step, messages):
         items = bullets_in(messages)

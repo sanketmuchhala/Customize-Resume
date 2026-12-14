@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -89,10 +88,13 @@ def cmd_golden(args) -> int:
 
 
 def cmd_run(args) -> int:
-    """Whole pipeline for one JD, without the UI. Missing skills are left unapproved."""
-    from tailor.pipeline import run as pipeline
+    """Whole pipeline for one JD, with automatic placement and gaps left out."""
+    from tailor.db import Database
+    from tailor.db.jobs import JobStore
+    from tailor.db.skills import SkillStore
     from tailor.llm.base import CachedLLM
     from tailor.llm.openrouter import make_provider
+    from tailor.pipeline import run as pipeline
     from tailor.render.fit import export, export_basename
     from tailor.store import Store
 
@@ -101,11 +103,13 @@ def cmd_run(args) -> int:
     master = store.load_master()
     jd = Path(args.jd).read_text(encoding="utf-8")
     llm = CachedLLM(make_provider(s), s.cache_dir)
-    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role)
+    skills = SkillStore(Database(s.database_path or s.runs_dir.parent / "tailor.db"))
+    skills.sync_master(master)
+    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role, skill_store=skills)
     store.save_run(t, master, jd)
-    print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.missing_skills_review)} missing skills "
-          f"left unapproved")
-    pipeline.rewrite(t, master, llm, s)
+    JobStore(skills.database).record(t)
+    print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.gaps)} gap(s) left out")
+    pipeline.rewrite(t, master, llm, s, skill_store=skills)
     t.dropped_ids = []
     _, m, d = store.load_run(t.run_id)
     res = export(t, m, s, d, basename=export_basename(m, t))

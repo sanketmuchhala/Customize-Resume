@@ -35,8 +35,10 @@ def env(tmp_path):
         master_json=tmp_path / "data" / "master" / "master_resume.json",
         runs_dir=tmp_path / "data" / "runs",
         cache_dir=tmp_path / "data" / "cache",
+        database_path=tmp_path / "data" / "tailor.db",
+        worker_enabled=False,
     )
-    provider = FakeProvider({"extract": extractor, "rewrite": rewriter})
+    provider = FakeProvider({"extract": extractor, "rewrite": rewriter, "skill-placement": {"placements": []}})
     app = create_app(settings, llm_factory=lambda s: CachedLLM(provider, s.cache_dir))
     return TestClient(app), provider, settings
 
@@ -100,26 +102,43 @@ def test_master_with_duplicate_ids_is_rejected(env):
     assert r.status_code == 400 and "Duplicate" in r.json()["detail"]
 
 
+def test_skills_api_crud_and_alias_search(env):
+    client, _, _ = env
+    setup_master(client)
+    listed = client.get("/api/skills").json()
+    assert listed["skills"] and listed["categories"]
+    source_id = next(iter(listed["sources"]))
+    created = client.post("/api/skills", json={
+        "name": "Entra ID", "canonical_name": "Microsoft Entra ID", "aliases": ["Azure AD"],
+        "category": "Identity", "evidence": [{"source_id": source_id, "context": "job"}],
+    })
+    assert created.status_code == 200, created.text
+    skill_id = created.json()["id"]
+    assert client.get("/api/skills?q=Azure%20AD").json()["skills"][0]["id"] == skill_id
+    payload = created.json()
+    payload["proficiency"] = "working"
+    assert client.put(f"/api/skills/{skill_id}", json=payload).json()["proficiency"] == "working"
+    assert client.delete(f"/api/skills/{skill_id}").status_code == 200
+    assert client.get("/api/skills?q=Azure%20AD").json()["skills"] == []
+
+
 def test_run_needs_a_master(env):
     client, _, _ = env
     r = client.post("/api/runs", json={"jd": CLEAN_JD})
     assert r.status_code == 400
 
 
-def test_fit_decide_rewrite_review(env):
+def test_fit_automatic_placement_rewrite_review(env):
     client, _, _ = env
     setup_master(client)
     run = new_run(client)
     rid = run["run_id"]
     assert run["fit"]["score"] > 0
-    terms = {i["term"]: i for i in run["missing_skills_review"]}
-    assert terms["Kubernetes"]["decision"] == "pending"
-
-    r = client.post(f"/api/runs/{rid}/decisions", json={"decisions": {"Kubernetes": "approved",
-                                                                       "PCI DSS": "rejected"}})
-    items = {i["term"]: i for i in r.json()["missing_skills_review"]}
-    assert items["Kubernetes"]["decision"] == "approved" and items["Kubernetes"]["category"]
-    assert items["PCI DSS"]["decision"] == "rejected"
+    assert run["missing_skills_review"] == []
+    gaps = {i["term"]: i for i in run["gaps"]}
+    assert "Kubernetes" in gaps and "PCI DSS" in gaps
+    assert any(p["term"] == "Splunk" for p in run["skill_placements"])
+    assert client.post(f"/api/runs/{rid}/decisions", json={"decisions": {}}).status_code == 404
 
     t = client.post(f"/api/runs/{rid}/rewrite").json()
     changed = [b for b in t["bullets"] if b["status"] == "rewritten"]
@@ -127,9 +146,9 @@ def test_fit_decide_rewrite_review(env):
 
     target = changed[0]["source_id"]
     edit = client.patch(f"/api/runs/{rid}/bullets/{target}",
-                        json={"action": "edit", "text": "Automated a daily report for 12 teams with Python"}).json()
-    assert edit["status"] == "edited"
-    assert any(i["code"] == "new_number" and i["severity"] == "warning" for i in edit["issues"])
+                        json={"action": "edit", "text": "Automated a daily report for 12 teams with Python"})
+    assert edit.status_code == 400
+    assert "validation rule" in edit.json()["detail"]["message"]
 
     back = client.patch(f"/api/runs/{rid}/bullets/{target}", json={"action": "revert"}).json()
     assert back["status"] == "original" and back["final_text"] == back["original_text"]
@@ -168,7 +187,7 @@ def test_export_and_downloads(env):
     client.post(f"/api/runs/{rid}/rewrite")
     r = client.post(f"/api/runs/{rid}/export").json()
     assert r["pages"] == 1
-    assert set(r["files"]) == {"Alex_Rivera_Resume_Acme_Pay.docx", "Alex_Rivera_Resume_Acme_Pay.pdf"}
+    assert set(r["files"]) == {"Alex_Rivera_Resume_Acme_Pay_SOC_Analyst.docx", "Alex_Rivera_Resume_Acme_Pay_SOC_Analyst.pdf"}
     failed = [c for c in r["run"]["audit_report"]["checks"] if not c["passed"]]
     assert not failed, failed
     pdf = client.get(f"/api/runs/{rid}/files/pdf?inline=true")
@@ -186,7 +205,7 @@ def test_ui_is_served(env):
     r = client.get("/", follow_redirects=False)
     assert r.status_code in (302, 307) and r.headers["location"] == "/ui/"
     for path in ["/ui/", "/ui/css/app.css", "/ui/js/app.js", "/ui/js/dom.js"] + \
-            [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history")]:
+            [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history", "skills", "jobs")]:
         assert client.get(path).status_code == 200, path
 
 
@@ -260,3 +279,73 @@ def test_preview_shows_pages_of_the_exported_pdf(env):
     assert img.status_code == 200 and img.content[:8] == b"\x89PNG\r\n\x1a\n"
     missing = client.get(f"/api/runs/{rid}/preview/9.png")
     assert missing.status_code == 404 and "no page 9" in missing.json()["detail"]
+
+
+
+def test_batch_needs_paste_and_recovery(env):
+    from tailor.jobs.fetch import NeedsPaste
+
+    client, _, _ = env
+    setup_master(client)
+    client.app.state.job_worker.fetcher = lambda url: (_ for _ in ()).throw(NeedsPaste("Login required"))
+    created = client.post("/api/jobs", json={"urls": ["https://linkedin.com/jobs/1"]}).json()
+    run_id = created[0]["run_id"]
+    client.app.state.job_worker.drain()
+    assert client.get(f"/api/jobs/{run_id}").json()["status"] == "needs_paste"
+    client.post(f"/api/jobs/{run_id}/paste", json={"jd": CLEAN_JD})
+    client.app.state.job_worker.drain()
+    assert client.get(f"/api/jobs/{run_id}").json()["status"] == "tailored"
+
+
+@pytest.mark.libreoffice
+def test_batch_dashboard_export_and_zip(env):
+    client, _, _ = env
+    setup_master(client)
+    records = []
+    for company, role in (("Acme", "SOC Analyst"), ("Beta", "Security Intern")):
+        response = client.post("/api/jobs", json={"jd": CLEAN_JD, "company": company, "role_title": role})
+        assert response.status_code == 200, response.text
+        records.extend(response.json())
+    assert client.app.state.job_worker.drain() == 2
+    dashboard = client.get("/api/jobs").json()
+    assert {r["status"] for r in dashboard} == {"tailored"}
+    first = records[0]["run_id"]
+    assert client.post(f"/api/jobs/{first}/reviewed").json()["status"] == "reviewed"
+    exported = client.post(f"/api/jobs/{first}/export")
+    assert exported.status_code == 200, exported.text
+    assert client.get(f"/api/jobs/{first}").json()["status"] == "exported"
+    archive = client.get("/api/jobs/export.zip")
+    assert archive.status_code == 200 and archive.content[:2] == b"PK"
+    import io
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+        names = bundle.namelist()
+    assert "Alex_Rivera_Resume_Acme_SOC_Analyst.pdf" in names
+    assert "Alex_Rivera_Resume_Acme_SOC_Analyst.docx" in names
+
+
+
+@pytest.mark.libreoffice
+def test_versions_undo_redo_snapshot_and_version_export(env):
+    client, _, _ = env
+    setup_master(client)
+    rid = new_run(client)["run_id"]
+    client.post(f"/api/runs/{rid}/rewrite")
+    target = client.get(f"/api/runs/{rid}").json()["run"]["bullets"][0]
+    proposal = client.post(f"/api/runs/{rid}/operations", json=[
+        {"op": "rewrite_bullet", "source_id": target["source_id"], "text": target["original_text"]},
+    ])
+    assert proposal.status_code == 200, proposal.text
+    token = proposal.json()["token"]
+    applied = client.post(f"/api/proposals/{token}/apply")
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["version"] == 2
+    assert client.post(f"/api/jobs/{rid}/undo").status_code == 200
+    assert client.post(f"/api/jobs/{rid}/redo").status_code == 200
+    snapshot = client.post(f"/api/jobs/{rid}/versions", json={"name": "Ready for application"})
+    assert snapshot.status_code == 200
+    version = snapshot.json()["version"]
+    exported = client.post(f"/api/jobs/{rid}/versions/{version}/export")
+    assert exported.status_code == 200, exported.text
+    assert client.get(f"/api/jobs/{rid}/versions/{version}/files/pdf").status_code == 200
+    assert client.get(f"/api/runs/{rid}/edit-map").status_code == 200

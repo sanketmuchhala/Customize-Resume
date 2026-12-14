@@ -151,9 +151,22 @@ def _item_variant(store: dict, sid: str, prefix: str) -> tuple[str, int]:
 # ---------- Context ----------
 
 
+def _verbatim(meta: TemplateMeta, key: str, *parts: list[dict]) -> bool:
+    """True when these segments spell exactly the original text of variant `key`.
+
+    Only never-rewritten lines carry an original text (see VERBATIM_KINDS). The
+    template then uses the original paragraph, keeping its links and bold as written.
+    """
+    original = meta.variants.get(key, {}).get("text")
+    if not original:
+        return False
+    text = " ".join("".join(seg["t"] for seg in segs) for segs in parts)
+    return " ".join(text.split()) == original
+
+
 def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tpl: DocxTemplate) -> dict:
     meta = tp.meta
-    dropped = set(t.dropped_ids)
+    dropped = set(t.policy_dropped_ids) | set(t.dropped_ids)
     master_bullets = master.all_bullets()
     by_parent: dict[str, list[TailoredBullet]] = {}
     for b in t.bullets:
@@ -168,7 +181,8 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
             sb, si = _slot(meta, key, "segs")
             mb = master_bullets.get(b.source_id)
             italic = mb.italic if mb else []
-            out.append({"v": key, "segs": segments(b.final_text, sb, si, b.bold_terms, italic)})
+            segs = segments(b.final_text, sb, si, b.bold_terms, italic)
+            out.append({"v": key, "segs": segs, "verbatim": _verbatim(meta, key, segs)})
         return out
 
     approved = [i for i in t.missing_skills_review if i.decision == Decision.approved]
@@ -186,13 +200,15 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
     ctx["show"]["summary"] = summary is not None
 
     # Skills
-    skills_by_id = {s.source_id: s for s in master.skills}
+    all_skills = [*master.skills, *t.database_skills]
+    skills_by_id = {s.source_id: s for s in all_skills}
     order_in_cat: dict[str, list[str]] = {}
-    for s in master.skills:
+    for s in all_skills:
         order_in_cat.setdefault(s.category, []).append(s.source_id)
     lines = []
     for cat in t.skill_category_order:
-        chosen = [skills_by_id[sid] for sid in t.skill_ids if skills_by_id[sid].category == cat]
+        chosen = [skills_by_id[sid] for sid in t.skill_ids
+                  if sid not in dropped and skills_by_id[sid].category == cat]
         extra = [i.term for i in approved if i.category == cat and i.kind != "certification"]
         if not chosen and not extra:
             continue
@@ -242,14 +258,17 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
         e = edus[eid]
         v, m = _item_variant(meta.education, eid, "edu")
         rb, ri = _slot(meta, v, "right")
-        out_edu.append({
+        entry = {
             "v": v,
             "left": segments(e.degree, *_slot(meta, v, "left")),
             "right": _from_spans(e.right_spans, e.right_text or "", rb, ri),
             "line2": {"left": segments(e.institution, *_slot(meta, v + "~2", "left")),
                       "right": segments(e.location or "", *_slot(meta, v + "~2", "right"))},
             "bullets": bullet_list(eid, v, m),
-        })
+        }
+        entry["verbatim"] = _verbatim(meta, v, entry["left"], entry["right"])
+        entry["line2"]["verbatim"] = _verbatim(meta, v + "~2", entry["line2"]["left"], entry["line2"]["right"])
+        out_edu.append(entry)
     ctx["education"] = out_edu
     ctx["show"]["education"] = bool(out_edu)
 
@@ -261,12 +280,12 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
         n = meta.certs.get(cid, 0)
         segs = segments(c.name, True, False)
         if c.issuer:
-            segs += segments(f" | {c.issuer}" + (" - " if c.date else ""))
+            segs += segments(f"{c.sep or ' | '}{c.issuer}" + (" - " if c.date else ""))
         elif c.date:
             segs += segments(" - ")
         if c.date:
             segs += segments(c.date, False, True)
-        out_certs.append({"v": f"cert.{n}", "segs": segs})
+        out_certs.append({"v": f"cert.{n}", "segs": segs, "verbatim": _verbatim(meta, f"cert.{n}", segs)})
     for item in approved:
         if item.kind == "certification":
             out_certs.append({"v": "cert.0", "segs": segments(item.term, True, False)})
@@ -300,6 +319,7 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
             "rid": tpl.build_url_id(pr.link) if pr.link else "",
             "bullets": bullet_list(pid, v, m),
         })
+        out_projects[-1]["verbatim"] = _verbatim(meta, v, out_projects[-1]["left"], out_projects[-1]["right"])
     ctx["projects"] = out_projects
     ctx["show"]["projects"] = bool(out_projects)
     return ctx
