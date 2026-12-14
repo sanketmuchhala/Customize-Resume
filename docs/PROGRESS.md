@@ -198,10 +198,14 @@ Phase record: complete on `feature/v2-phase-10` and merged into `feature/v2`. RE
 | Phase 8 | `feature/v2-phase-08` merged | 162 passed, 1 skipped | `555ad73` and phase merge |
 | Phase 9 | `feature/v2-phase-09` merged | 164 passed, 1 skipped | `bb00f4e` and phase merge |
 | Phase 10 | `feature/v2-phase-10` merged | 164 passed, 1 skipped | see phase merge |
+| Final rendering verification | `00b253f` body headers, inline links, mixed bold | 165 passed, 1 skipped; Ruff, JS, browser and golden checks pass | `00b253f`, not pushed |
 
 ## Open issues
 
-1. Calibri is absent, so actual-resume rendering and the real-resume golden test are blocked; the suite itself now passes on portable fixtures.
-2. Poppler is absent, so golden raster tests are skipped.
-3. The current master does not contain the originally named Way to Web or Matangi roles. Their policies will be configurable and tested with fixtures; the Sanket master uses its own role policies.
-4. One-page and one-line constraints may make some JD outputs infeasible without content removal. The application must report this rather than fabricate or squeeze content.
+1. Calibri is absent, so actual-resume rendering and the real-resume golden test are blocked; the suite itself passes on portable fixtures. Poppler is installed and synthetic golden raster tests run successfully.
+2. The current master does not contain the originally named Way to Web or Matangi roles. Their policies are configurable and tested with fixtures; the Sanket master uses its own role policies.
+3. One-page and one-line constraints may make some JD outputs infeasible without content removal. The application reports this rather than fabricating or squeezing content.
+
+## Final summary
+
+All ten phases are implemented and merged into `feature/v2`. The working tree is clean. `origin/feature/v2` already contains the phase 10 merge, while the final rendering fix and this verification record remain local. No merge to `main` or new push has been made by this session. Real-resume PDF generation remains the only environmental blocker because licensed Calibri is unavailable.
