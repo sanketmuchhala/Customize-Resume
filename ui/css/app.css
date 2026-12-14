@@ -378,9 +378,33 @@ table.runs td:first-child a:hover { text-decoration: underline; }
 .preview-page { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .edit-page { position: relative; margin-bottom: 14px; }
 .edit-hotspot {
-  position: absolute; padding: 0; border: 1px solid transparent; border-radius: 2px;
-  background: transparent; cursor: text; z-index: 2;
+  position: absolute; padding: 0; border: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 3px; background: transparent; cursor: pointer; z-index: 2; transition: background .12s, border-color .12s;
 }
-.edit-hotspot:hover, .edit-hotspot:focus-visible {
-  background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); outline: none;
+.edit-hotspot:hover, .edit-hotspot:focus-visible, .edit-hotspot.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1px solid var(--accent); outline: none;
 }
+.edit-hint { margin: 0 0 8px; }
+.edit-page.is-previewing .preview-page { outline: 3px solid var(--accent); outline-offset: -1px; }
+.preview-banner {
+  position: absolute; top: 10px; right: 10px; z-index: 3; padding: 4px 10px; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 600;
+}
+.line-popover {
+  position: absolute; z-index: 5; width: min(560px, 92%); display: grid; gap: 10px; padding: 14px;
+  background: var(--surface, #fff); border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius);
+  box-shadow: 0 12px 40px rgba(0,0,0,.18); color: var(--ink); max-height: 70vh; overflow: auto;
+}
+.line-popover .card-head { margin-bottom: 0; }
+.popover-head { display: flex; align-items: center; gap: 8px; }
+.inline-text { width: 100%; resize: vertical; min-height: 64px; font-size: 14px; line-height: 1.45; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-check {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line);
+  border-radius: 999px; font-size: 13px; font-weight: 400; cursor: pointer;
+}
+.chip-check:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.left-out { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.left-out li { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.left-out li:last-child { border-bottom: 0; padding-bottom: 0; }

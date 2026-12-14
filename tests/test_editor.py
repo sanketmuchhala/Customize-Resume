@@ -96,3 +96,24 @@ def test_replacement_uses_master_evidence_and_creates_version(setup):
     candidate, _, version, _ = editor.apply(proposal["token"])
     assert version == 2
     assert candidate.bullets[0].source_id == replacement.source_id
+
+
+def test_remove_and_restore_bullet_round_trip(setup):
+    tailored, master, _, _, editor, _ = setup
+    target = next(b for b in tailored.bullets if b.parent_id.startswith("role."))
+    removed = apply_operations(tailored, master, editor.settings, [
+        EditOperation(op="remove_bullet", source_id=target.source_id)])
+    assert target.source_id in removed.dropped_ids
+    restored = apply_operations(removed, master, editor.settings, [
+        EditOperation(op="restore_bullet", source_id=target.source_id)])
+    assert target.source_id not in restored.dropped_ids
+    assert target.source_id in restored.pinned_ids
+
+
+def test_fit_never_drops_a_pinned_bullet(setup):
+    from tailor.render.fit import drop_sequence
+
+    tailored, master, _, _, editor, _ = setup
+    target = next(b for b in tailored.bullets if b.parent_id.startswith("role."))
+    tailored.pinned_ids = [target.source_id]
+    assert all(target.source_id not in group for group in drop_sequence(tailored, master, editor.settings))

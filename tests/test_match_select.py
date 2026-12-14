@@ -142,3 +142,17 @@ def test_orphan_skills_are_caught(master):
     issues = orphan_issues(master, [master.skills[0].source_id, "skill.made-up"], reviews, ["Kubernetes"])
     assert len(issues) == 2 and all(i.code == "orphan_skill" for i in issues)
     assert orphan_issues(master, [master.skills[0].source_id], [], []) == []
+
+
+def test_trim_summary_keeps_whole_sentences_in_order():
+    from tailor.pipeline.select import trim_summary
+
+    class Scores:
+        def text_score(self, text):
+            return 2.0 if "Kubernetes" in text else 0.0
+
+    text = ("Engineer with five years of experience. Likes painting on weekends. "
+            "Runs Kubernetes clusters in production. Mentors interns.")
+    assert trim_summary(text, Scores(), 0) == text
+    short = trim_summary(text, Scores(), 80)
+    assert short == "Engineer with five years of experience. Runs Kubernetes clusters in production."

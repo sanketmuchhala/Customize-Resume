@@ -157,9 +157,24 @@ def apply_operations(tailored: TailoredResume, master: MasterResume, settings: S
     return candidate
 
 
+# Writing-style checks warn on an edit but never block it: a master resume's own text
+# (its en dashes, a soft opening verb, a two-line bullet) would otherwise block every edit.
+STYLE_CHECKS = ("no_em_dashes", "writing_quality", "one_line_bullets", "bold_database_only",
+                "role_bullet_counts")
+
+
 def _issues(tailored: TailoredResume) -> list[dict]:
+    """Failed checks that block applying a version."""
     return [{"check": check.check, "detail": check.detail}
-            for check in tailored.audit_report.checks if not check.passed]
+            for check in tailored.audit_report.checks if not check.passed and check.check not in STYLE_CHECKS]
+
+
+def _warnings(tailored: TailoredResume, before: TailoredResume | None = None) -> list[dict]:
+    """Failed style checks, leaving out any the current version already had word for word."""
+    known = {(c.check, c.detail) for c in before.audit_report.checks if not c.passed} if before else set()
+    return [{"check": check.check, "detail": check.detail}
+            for check in tailored.audit_report.checks
+            if not check.passed and check.check in STYLE_CHECKS and (check.check, check.detail) not in known]
 
 
 def diff_operations(before: TailoredResume, after: TailoredResume,
@@ -194,9 +209,12 @@ class VersionedEditor:
                   operations: list[EditOperation]) -> dict:
         directory = self.store.find_run(run_id) / "proposals" / uuid.uuid4().hex
         issues: list[dict] = []
+        warnings: list[dict] = []
+        current = self.store.load_run(run_id)[0]
         try:
             result = export(candidate, master, self.settings, directory, basename="proposal")
             issues.extend(_issues(candidate))
+            warnings = _warnings(candidate, current)
             pages = result.pages
         except Exception as e:
             issues.append({"check": "render", "detail": str(e)})
@@ -206,8 +224,8 @@ class VersionedEditor:
             not issues, issues)
         return {
             "token": proposal.token, "valid": proposal.valid, "issues": proposal.issues,
-            "operations": proposal.operations, "diff": diff_operations(
-                self.store.load_run(run_id)[0], candidate, operations),
+            "warnings": warnings, "operations": proposal.operations,
+            "diff": diff_operations(current, candidate, operations),
             "pages": pages, "preview": f"/api/proposals/{proposal.token}/preview/1.png" if pages else None,
         }
 
