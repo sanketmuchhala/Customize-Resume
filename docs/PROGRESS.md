@@ -11,7 +11,7 @@
 
 ## Agreed decisions (from planning)
 
-- Push target after merge: `origin` (Sanket's repo, a shared project). Merge into main locally with a merge commit, then ask the user before pushing.
+- Push target: `origin` (Sanket's repo, a shared project). Changed 2026-12-17: `feature/v2` goes to main through a pull request that Sanket approves, not a local merge.
 - The name and contact block stays centered. Only section headings and their content move left.
 - If a bullet can't fit 1 or 2 lines after tightening: keep the closest valid text (or the original), flag it in Review, and still allow export.
 - Skills lines: every skill already on the master's lines, plus database skills that match the JD (placed and deduped). Other proven skills are added only to fill page 2.
@@ -102,11 +102,11 @@
 - [x] `docs/quality-review.md`
 
 ## Phase 10: Finish and merge
-- [ ] Full test suite, golden test and ruff pass
-- [ ] README updated (features, setup, start command, scoring, no-invention guarantee, screenshots)
-- [ ] PROGRESS.md fully checked off with a final summary
-- [ ] Merge `feature/v2` into main locally with a merge commit
-- [ ] Ask before pushing to origin
+- [x] Full test suite, golden test and ruff pass
+- [x] README updated (features, setup, start command, scoring, no-invention guarantee, screenshots)
+- [x] PROGRESS.md fully checked off with a final summary
+- [x] Open a pull request from `feature/v2` into main for Sanket's review (replaces the local merge)
+- [x] Asked before pushing to origin (approved 2026-12-17)
 
 ---
 
@@ -285,5 +285,16 @@
 - Open issues: "keep articles" occasionally adds an odd one; a shortened list can lose its last "and"; a line-fit fallback to master text can bring back a third use of a verb. All minor and fixable on the Export page.
 - Tests: 275 passed (`tests/test_quality.py`, new cases in `tests/test_edits.py` and `tests/test_linefit.py`); ruff clean.
 
+### Phase 10 (done)
+- Done:
+  - Fix: the job queue skips a step that is already waiting for the same job (a job requeued at startup was analyzed twice).
+  - Fix: importing old runs onto the dashboard waits while a job is still being worked on and not yet linked to its run (a refresh at that moment listed the job twice).
+  - README: features, setup, start command, every screen with new screenshots (Jobs and Skills added), how the match score works, why it never invents anything.
+- Checks: 277 tests passed (golden test included); ruff clean. Screenshots use the fictional demo resume only.
+- Open issues: the minor Phase 9 wording issues (odd added article, a lost "and" in a shortened list, a third use of a verb after a line-fit fallback).
+
+## Final summary
+v2 turns the single-run tailor into an application tracker: a Skills database with proven skills and automatic placement, relevance and match scoring with hard requirements, a Jobs dashboard with job links and batch mode, a collaborative Export page (inline edits, chat, undo and redo, versions, live PDF preview) and content-quality checks with rewrite prompt v5. The rule that nothing is invented holds throughout: every line, number, tool, skill and certification traces to the master resume or a proven skill.
+
 ## Next step
-Phase 10 (Finish and merge).
+None: waiting for review of the pull request into main.

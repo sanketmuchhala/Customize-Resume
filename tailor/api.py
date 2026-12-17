@@ -721,8 +721,15 @@ def create_app(settings: Settings | None = None,
     app.state.job_queue = JobQueue(steps.run)
 
     def import_runs() -> None:
-        """Runs made before jobs existed get a job each, so the dashboard shows them."""
-        known = {r.run_id for r in jobs.all() if r.run_id}
+        """Runs made before jobs existed get a job each, so the dashboard shows them.
+
+        Skipped while a job is still being worked on and not yet linked to its run:
+        its run may already be on disk, and importing it then would list the job twice.
+        """
+        rows = jobs.all()
+        if any(not r.run_id and r.status in ("queued", "fetching", "analyzing", "tailoring") for r in rows):
+            return
+        known = {r.run_id for r in rows if r.run_id}
         for summary in store.list_runs():
             if summary["run_id"] in known:
                 continue

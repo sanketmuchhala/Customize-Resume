@@ -153,9 +153,19 @@ class JobQueue:
         self.q: queue.Queue[tuple[int, Action]] = queue.Queue()
         self.thread: threading.Thread | None = None
         self.lock = threading.Lock()
+        self.waiting: set[tuple[int, Action]] = set()
 
     def submit(self, job_id: int, action: Action = "analyze") -> None:
+        """Queue a step; a job already waiting for the same step is not queued twice."""
+        with self.lock:
+            if (job_id, action) in self.waiting:
+                return
+            self.waiting.add((job_id, action))
         self.q.put((job_id, action))
+
+    def _take(self, item: tuple[int, Action]) -> None:
+        with self.lock:
+            self.waiting.discard(item)
 
     def start(self) -> None:
         with self.lock:
@@ -166,6 +176,7 @@ class JobQueue:
     def _loop(self) -> None:
         while True:
             job_id, action = self.q.get()
+            self._take((job_id, action))
             try:
                 self.process(job_id, action)
             finally:
@@ -178,6 +189,7 @@ class JobQueue:
                 job_id, action = self.q.get_nowait()
             except queue.Empty:
                 return
+            self._take((job_id, action))
             try:
                 self.process(job_id, action)
             finally:

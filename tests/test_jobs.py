@@ -128,6 +128,33 @@ def test_runs_made_before_jobs_are_imported_once(env):
     assert first[0]["status"] == "ready"
 
 
+def test_dashboard_refresh_while_a_job_is_analyzed_makes_no_copy(env):
+    c, app = env
+    jobs = app.state.jobs
+    record = jobs.record
+
+    def refresh_then_record(*args, **kwargs):
+        # The run is on disk but not yet linked to its job: the page refreshes now.
+        c.get("/api/jobs")
+        return record(*args, **kwargs)
+
+    jobs.record = refresh_then_record
+    c.post("/api/jobs", json={"jd": CLEAN_JD, "company": "Golf", "role_title": "SOC Analyst"})
+    app.state.job_queue.drain()
+    listed = c.get("/api/jobs").json()["jobs"]
+    assert len(listed) == 1 and listed[0]["company"] == "Golf" and listed[0]["run_id"]
+
+
+def test_a_job_queued_twice_is_analyzed_once(env):
+    c, app = env
+    job = c.post("/api/jobs", json={"jd": CLEAN_JD, "company": "Hotel", "role_title": "SOC Analyst"}).json()["jobs"][0]
+    app.state.job_queue.submit(job["id"], "analyze")  # e.g. requeued at startup as well
+    app.state.job_queue.drain()
+    listed = c.get("/api/jobs").json()["jobs"]
+    assert len(listed) == 1
+    assert len(c.get(f"/api/jobs/{job['id']}/versions").json()) == 1
+
+
 def test_delete_job_removes_its_run(env):
     c, app = env
     job = c.post("/api/jobs", json={"urls": GOOD}).json()["jobs"][0]
