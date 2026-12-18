@@ -1,8 +1,10 @@
-"""Command line: tailor serve | import | summary | check-llm | doctor | golden."""
+"""Command line: tailor serve | import | summary | check-llm | doctor | golden | run | quality."""
 
 from __future__ import annotations
 
 import argparse
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -78,6 +80,16 @@ def cmd_golden(args) -> int:
         return 1
     master = MasterResume.model_validate_json(s.master_json.read_text(encoding="utf-8"))
     out = Path(args.out) if args.out else s.master_json.parent.parent / "golden"
+    if args.before_after:
+        from tailor.render.golden import align_report, run_before_after
+
+        try:
+            res = run_before_after(s.master_docx, out / "before-after", soffice)
+        except GoldenError as e:
+            print(e)
+            return 1
+        print(align_report(res))
+        return 0 if res.passed else 1
     try:
         result = run_golden(master, s.master_docx, out, soffice)
     except GoldenError as e:
@@ -87,11 +99,57 @@ def cmd_golden(args) -> int:
     return 0 if result.passed else 1
 
 
+def cmd_linefit(args) -> int:
+    """Measure every master bullet and compare with the lines LibreOffice draws."""
+    from tailor.models import MasterResume
+    from tailor.render.docx_render import render_docx, untailored
+    from tailor.render.linefit import calibrate
+    from tailor.render.pdf import docx_to_pdf_many
+
+    s = load_settings()
+    if not s.master_json.exists():
+        print(f"{s.master_json} not found. Run `tailor import` and save the draft first.")
+        return 1
+    master = MasterResume.model_validate_json(s.master_json.read_text(encoding="utf-8"))
+    fitter = s.line_fitter(master)
+    if fitter is None:
+        print("The resume's font files were not found, so line lengths cannot be measured.")
+        return 1
+    for kind, m in fitter.kinds.items():
+        print(f"{kind}: {m.regular.name} {m.size:g} pt, usable width {m.width:.1f} pt")
+    soffice = s.soffice()
+    if not soffice:
+        print("LibreOffice was not found; showing predictions only.")
+    out = s.master_json.parent.parent / "linefit"
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    if soffice:
+        docx = render_docx(untailored(master), master, out / "untailored.docx")
+        pdf = docx_to_pdf_many([docx], soffice)[0]
+        cal = calibrate(master, fitter, pdf)
+        rows = cal.rows
+        print(f"Predicted line breaks match LibreOffice for {cal.matched} of {len(rows)} bullets.")
+        for kind, n in cal.max_chars_full_line.items():
+            print(f"Longest full line in your {kind.replace('_', ' ')}s: {n} characters")
+        if cal.pillow_max_diff_pt is not None:
+            print(f"fontTools vs Pillow width: at most {cal.pillow_max_diff_pt} pt apart on a full line")
+    print()
+    by_id = {r.source_id: r for r in rows}
+    items = [(b, "role_bullet") for r in master.roles for b in r.bullets]
+    items += [(b, "project_bullet") for p in master.projects if not p.inline for b in p.bullets]
+    for b, kind in items:
+        fit = fitter.measure(b.text, kind, b.bold)
+        problems = fitter.issues(b.text, kind, b.source_id, b.bold)
+        actual = by_id.get(b.source_id)
+        seen = f" (PDF: {actual.actual_lines})" if actual and actual.actual_lines is not None else ""
+        flag = "FIX" if problems else "ok "
+        print(f"[{flag}] {fit.label:<22}{seen:<10} {b.source_id}")
+    return 0
+
+
 def cmd_run(args) -> int:
-    """Whole pipeline for one JD, with automatic placement and gaps left out."""
-    from tailor.db import Database
-    from tailor.db.jobs import JobStore
-    from tailor.db.skills import SkillStore
+    """Whole pipeline for one JD, without the UI. Missing skills are left unapproved."""
+    from tailor.db import SkillsDB, evidence_items
     from tailor.llm.base import CachedLLM
     from tailor.llm.openrouter import make_provider
     from tailor.pipeline import run as pipeline
@@ -103,13 +161,20 @@ def cmd_run(args) -> int:
     master = store.load_master()
     jd = Path(args.jd).read_text(encoding="utf-8")
     llm = CachedLLM(make_provider(s), s.cache_dir)
-    skills = SkillStore(Database(s.database_path or s.runs_dir.parent / "tailor.db"))
-    skills.sync_master(master)
-    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role, skill_store=skills)
+    db = SkillsDB(s.db)
+    db.seed_from_master(master, s.lexicon())
+    from tailor.profile import load_profile
+
+    ctx = pipeline.Context(known=db.known(set(evidence_items(master))), profile=load_profile(s.profile_path),
+                           demand=db.demand(), jd_count=db.jd_count())
+    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role, ctx=ctx)
     store.save_run(t, master, jd)
-    JobStore(skills.database).record(t)
-    print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.gaps)} gap(s) left out")
-    pipeline.rewrite(t, master, llm, s, skill_store=skills)
+    db.record_demand(t.run_id, t.requirements.all_terms(), s.lexicon())
+    print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.placed_skills)} skill(s) placed from your "
+          f"Skills page, {len(t.gaps)} gap(s) left out")
+    if t.match:
+        print(f"Match {t.match.score:.0f}/100: {t.match.verdict}. {t.match.reason}")
+    pipeline.rewrite(t, master, llm, s, ctx=ctx)
     t.dropped_ids = []
     _, m, d = store.load_run(t.run_id)
     res = export(t, m, s, d, basename=export_basename(m, t))
@@ -119,6 +184,56 @@ def cmd_run(args) -> int:
         print(f"  [{'ok' if c.passed else 'FAIL'}] {c.check}: {c.detail}")
     print(res.pdf or res.docx)
     return 0 if t.audit_report.passed else 1
+
+
+def cmd_quality(args) -> int:
+    """Run sample postings through the whole pipeline and write a writing-quality report."""
+    from tailor import quality
+    from tailor.db import SkillsDB, evidence_items
+    from tailor.llm.base import CachedLLM
+    from tailor.llm.openrouter import make_provider
+    from tailor.pipeline import run as pipeline
+    from tailor.profile import load_profile
+    from tailor.render.fit import export, export_basename
+    from tailor.render.pdf import page_image
+    from tailor.store import Store
+
+    s = load_settings()
+    store = Store(s.master_json, s.runs_dir)
+    master = store.load_master()
+    llm = CachedLLM(make_provider(s), s.cache_dir)
+    db = SkillsDB(s.db)
+    db.seed_from_master(master, s.lexicon())
+    ctx = pipeline.Context(known=db.known(set(evidence_items(master))), profile=load_profile(s.profile_path),
+                           demand=db.demand(), jd_count=db.jd_count())
+    rules, lexicon = s.lint_rules(), s.lexicon()
+    terms = pipeline.skill_term_set(master, ctx.known, lexicon)
+    out_root = Path(args.out)
+    samples = [Path(p) for p in args.samples] or sorted(Path("samples").glob("*.txt"))
+    cards = []
+    for path in samples:
+        jd = path.read_text(encoding="utf-8")
+        lines = [x.strip() for x in jd.splitlines() if x.strip()]
+        role = lines[0] if lines else ""
+        company = re.split(r"\s+\(|\s+-\s+", lines[1])[0] if len(lines) > 1 else ""
+        print(f"== {path.name}: {role} at {company}", flush=True)
+        t = pipeline.analyze(master, jd, llm, s, company=company, role_title=role, ctx=ctx)
+        pipeline.rewrite(t, master, llm, s, ctx=ctx)
+        out = out_root / quality.slug(path)
+        if out.exists():
+            shutil.rmtree(out)
+        res = export(t, master, s, out, basename=export_basename(master, t))
+        images = [page_image(res.pdf, i, out / f"page-{i}.png") for i in range(1, (res.pages or 0) + 1)] \
+            if res.pdf else []
+        card = quality.score_card(path.stem, t, master, rules, terms)
+        (out / "report.md").write_text(quality.report(card, t, master, images), encoding="utf-8")
+        (out / "tailored.json").write_text(t.model_dump_json(indent=2), encoding="utf-8")
+        cards.append(card)
+        print(f"   match {card.match}, {card.pages} page(s), {card.rewritten}/{card.lines} rewritten, "
+              f"{card.problems} problem(s): {out / 'report.md'}", flush=True)
+    (out_root / "summary.md").write_text(quality.summary(cards), encoding="utf-8")
+    print(quality.summary(cards))
+    return 0 if all(c.problems == 0 for c in cards) else 1
 
 
 def cmd_serve(args) -> int:
@@ -190,13 +305,23 @@ def main(argv: list[str] | None = None) -> int:
 
     p_gold = sub.add_parser("golden", help="render the master untailored and compare it with the original")
     p_gold.add_argument("--out", help="folder for PDFs and side-by-side images (default: data/golden)")
+    p_gold.add_argument("--before-after", action="store_true",
+                        help="compare the original layout with the left-aligned headings instead")
     p_gold.set_defaults(func=cmd_golden)
+
+    p_lf = sub.add_parser("linefit", help="measure bullet line lengths from your docx and check them")
+    p_lf.set_defaults(func=cmd_linefit)
 
     p_run = sub.add_parser("run", help="tailor the master to one JD and export it, without the UI")
     p_run.add_argument("jd", help="path to a .txt file with the job description")
     p_run.add_argument("--company", default="", help="company name, used in the file name")
     p_run.add_argument("--role", default="", help="role title")
     p_run.set_defaults(func=cmd_run)
+
+    p_q = sub.add_parser("quality", help="run sample postings end to end and write a writing-quality report")
+    p_q.add_argument("samples", nargs="*", help="JD .txt files (default: samples/*.txt)")
+    p_q.add_argument("--out", default="data/quality", help="folder for PDFs, page images and reports")
+    p_q.set_defaults(func=cmd_quality)
 
     p_srv = sub.add_parser("serve", help="run the web app")
     p_srv.add_argument("--host", default="127.0.0.1")

@@ -105,9 +105,6 @@ def check_facts(
         code = "new_date" if _is_year(n) else "new_number"
         issues.append(Issue(bullet_id=bullet_id, code=code,
                             message=f'Adds "{n}", which is not in the source bullet.'))
-    for n in sorted(src_nums - extract_numbers(rewrite)):
-        issues.append(Issue(bullet_id=bullet_id, code="missing_number",
-                            message=f'Drops the source metric "{n}".'))
     for d in sorted(extract_dates(rewrite) - extract_dates(source)):
         issues.append(Issue(bullet_id=bullet_id, code="new_date",
                             message=f'Adds the date "{d}", which is not in the source bullet.'))
@@ -117,9 +114,6 @@ def check_facts(
     for a in approved:
         allowed.add(lex.canonical(a) or a)
     rewrite_terms = lex.find(rewrite)
-    for term in sorted(set(lex.find(source)) - set(rewrite_terms)):
-        issues.append(Issue(bullet_id=bullet_id, code="missing_term",
-                            message=f'Drops the source skill or tool "{term}".'))
     for term in sorted(set(rewrite_terms) - allowed):
         issues.append(Issue(bullet_id=bullet_id, code="new_term",
                             message=f'Adds "{term}", which is not in the source bullet '

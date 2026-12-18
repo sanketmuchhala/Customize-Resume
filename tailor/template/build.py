@@ -33,7 +33,7 @@ from tailor.template.normalize import NormalizeReport, _label_start, _tokens, no
 from tailor.validate.lexicon import Lexicon
 
 # Bump to rebuild cached templates after a change to this module or normalize.py.
-BUILDER_VERSION = "8"
+BUILDER_VERSION = "8"  # 6: section headings left-aligned; 8: body header and verbatim lines kept
 
 W_R, W_T, W_TAB, W_RPR = qn("w:r"), qn("w:t"), qn("w:tab"), qn("w:rPr")
 W_HYPERLINK = qn("w:hyperlink")

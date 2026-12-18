@@ -7,11 +7,16 @@
 
 # Personal data: master resume, drafts, runs, LLM cache
 data/
-*.db
-*.sqlite
-*.sqlite3
 resume/
 Resume/
+
+# Databases (skills, jobs, versions live in data/tailor.db)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 
 # Generated output
 out/

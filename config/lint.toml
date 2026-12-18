@@ -13,7 +13,6 @@ banned_phrases = [
     "worked on",
     "duties included",
     "tasked with",
-    "automated python scripts",
 ]
 
 # Buzzwords. Matched as whole words.
@@ -51,24 +50,24 @@ buzzwords = [
     "state-of-the-art",
 ]
 
-[quality]
-require_strong_start = true
-strong_verbs = [
-    "accelerated", "achieved", "analyzed", "architected", "assessed", "automated", "built",
-    "captured", "centralized", "completed", "configured", "constructed", "created", "cut", "debugged",
-    "decreased", "delivered", "deployed", "designed", "detected", "developed", "diagnosed",
-    "documented", "drove", "eliminated", "enabled", "engineered", "enhanced", "established",
-    "evaluated", "executed", "expanded", "extracted", "forecasted", "generated", "grew",
-    "identified", "implemented", "improved", "increased", "integrated", "investigated",
-    "launched", "led", "maintained", "managed", "mapped", "migrated", "modeled", "monitored", "optimized",
-    "orchestrated", "organized", "overhauled", "owned", "parsed", "patched", "performed",
-    "piloted", "planned", "prevented", "prioritized", "processed", "produced", "programmed",
-    "prototyped", "published", "ran", "rebuilt", "reduced", "refactored", "refined",
-    "released", "remediated", "researched", "resolved", "restored", "reviewed", "rewrote",
-    "saved", "scaled", "secured", "separated", "shipped", "simulated", "simplified",
-    "standardized", "streamlined", "strengthened", "structured", "tested", "tracked",
-    "trained", "transformed", "translated", "triaged", "unified", "updated", "upgraded",
-    "validated", "verified", "visualized", "wrote", "set", "reset", "kept", "escalated",
+# Vague or passive openings. A bullet may not start with one of these; start with
+# a specific action verb instead ("Triaged", "Configured", "Wrote").
+weak_verbs = [
+    "handled", "did", "made", "used", "worked", "helped", "assisted", "participated",
+    "involved", "was", "were", "is", "are", "been", "got", "dealt", "tried", "gained",
+    "learned", "exposure", "i", "my", "the", "a", "an", "responsible", "duties", "tasks",
+    "various", "multiple", "successfully", "effectively", "efficiently",
+]
+
+# Words that claim a result. A rewrite may use one only if its master line has it,
+# so no outcome is ever invented ("ensuring compliance", "improving security").
+outcome_words = [
+    "resulting", "resulted", "leading to", "led to", "ensuring", "ensured", "improving",
+    "improved", "increasing", "increased", "reducing", "reduced", "enhancing", "enhanced",
+    "boosting", "boosted", "strengthening", "strengthened", "saving", "saved", "cutting",
+    "minimizing", "minimized", "maximizing", "maximized", "accelerating", "accelerated",
+    "streamlining", "streamlined", "optimizing", "optimized", "driving", "drove",
+    "achieving", "achieved", "delivering", "delivered", "enabling", "enabled",
 ]
 
 [variety]

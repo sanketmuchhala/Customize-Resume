@@ -15,10 +15,11 @@ dependencies = [
     "python-multipart>=0.0.12",
     "docxtpl>=0.19",
     "pypdfium2>=4.30",
-    "pillow>=11",
+    "fonttools>=4.69.1",
+    "pillow>=13.0.0",
     "sqlalchemy>=2.0",
     "httpx>=0.27",
-    "playwright>=1.49",
+    "playwright>=1.48",
 ]
 
 [project.scripts]
@@ -28,7 +29,8 @@ tailor = "tailor.cli:main"
 dev = [
     "pytest>=8.3",
     "httpx>=0.27",
-    "ruff>=0.8",
+    "pillow>=11",
+    "ruff>=0.17.7",
 ]
 
 [build-system]
@@ -38,15 +40,17 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["tailor"]
 
-[tool.ruff]
-target-version = "py311"
-line-length = 120
-
-[tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
     "libreoffice: needs LibreOffice installed (skipped otherwise)",
 ]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle errors, import order.
+select = ["F", "E", "I"]

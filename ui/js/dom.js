@@ -80,7 +80,9 @@ export async function api(path, { method = "GET", body, form } = {}) {
   const data = type.includes("json") ? await res.json() : await res.text();
   if (!res.ok) {
     const msg = data && data.detail ? detailText(data.detail) : `${res.status} ${res.statusText}`;
-    throw new ApiError(res.status, msg);
+    const err = new ApiError(res.status, msg);
+    err.data = data;  // e.g. the checked results of a refused edit
+    throw err;
   }
   return data;
 }

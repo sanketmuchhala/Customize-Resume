@@ -1,63 +1,114 @@
-# Content quality review
+# Quality review (Phase 9)
 
-Date: 2026-12-13
-Method: `uv run python tools/quality_review.py`
-Data: Sanitized synthetic Alex Rivera resume, no personal customer data
-Model: OpenRouter model configured in `config/settings.toml`
+How the writing was checked, what a recruiter-style read of the output found, and
+what changed because of it. Reviews run on the owner's real resume stay in
+`data/quality/` (never committed); the examples below are written in the same
+shape but use made-up text.
 
-Every sample used the complete extraction, Skills database, relevance, rewrite, DOCX, PDF, one-page, one-line, fact, and writing validation pipeline. Every final page was rasterized and inspected. Real-resume renders remain under ignored `data/` paths and require licensed Calibri before they can be reviewed.
+## How to run it
 
-## First-pass findings and corrections
+```
+uv run tailor quality                     # every samples/*.txt
+uv run tailor quality samples/soc_analyst_jd.txt --out data/quality/try1
+```
 
-The first run exposed two issues:
+For each sample posting it runs the whole pipeline exactly as the app does
+(extract, match, place skills, select, rewrite, export with the fit loop), saves
+every PDF page as a PNG, and writes:
 
-1. A Unicode nonbreaking hyphen caused a valid GRC bullet to be reported as unmapped. PDF matching now applies Unicode NFKC normalization and folds hyphen variants before comparing text.
-2. The IT rewrite opened with "Automated Python scripts", which is an awkward verb-object relationship. That phrase was added to the writing rules and the affected samples were regenerated.
+- `report.md`: every line before and after, its opening verb, bold terms, notes,
+  and a count of each problem below.
+- `summary.md`: one row per sample.
 
-The second run passed every audit for GRC and IT. SOC already passed. Final images below come from the passing outputs.
+The pages are then read like a recruiter would: does each line say something
+specific, start with a real action, read cleanly, and claim nothing new?
 
-## SOC Analyst
+Samples: `soc_analyst_jd.txt` (SOC analyst), `grc_analyst_jd.txt` (GRC analyst),
+`it_sysadmin_jd.txt` (IT / systems administration). All three companies are
+fictional.
 
-![SOC Analyst final page](images/quality-soc_analyst-1.png)
+## Rules the rewrite must pass
 
-Match score: 36.5. The score reflects missing or unproven requirements and is not a statement about visual quality.
+Every model rewrite is checked in code; a failing line is sent back once with the
+reasons, and if it still fails the master wording is kept. The same checks run on
+edits made on the Export page (style-only rules are warnings there).
 
-Recruiter scan:
+| Rule | Check | Where |
+|---|---|---|
+| No new facts: numbers, dates, tools, names | `new_number`, `new_date`, `new_term` | `validate/facts.py` |
+| No result that the master line does not state ("ensuring ...", "reducing ...") | `new_outcome`, word forms matched by stem | `validate/lint.py`, `outcome_words` in `config/lint.toml` |
+| Specific opening verb; never "Used", "Worked on", "Helped", "Responsible for" | `weak_verb` | `weak_verbs` in `config/lint.toml` |
+| No verb repeated within a role; at most 2 bullets per verb overall | `repeated_verb`, `overused_verb` | `[variety]` |
+| No repeated sentence shape across a role | `same_pattern` (warning) | `[variety]` |
+| No banned phrases, buzzwords, em or en dashes | `banned_phrase`, `buzzword`, `banned_char` | `config/lint.toml` |
+| A line never says the same thing twice | `repeated_phrase` | `validate/lint.py` |
+| Parallel grammar ("Configured X and monitored Y") | `mixed_tense` | `validate/lint.py` |
+| Bold only on skills (master skills lines or proven Skills-page skills), at most 2 per bullet | `bold_candidates` | `pipeline/run.py`, `[bold]` |
+| Lines are 1 full line, or 2 with a last line of at least 60% | `too_long`, `widow` (warnings after retries) | `render/linefit.py` |
 
-- Splunk, SIEM, Nessus, Python, and the 150+ alert metric are visible immediately.
-- Windows, Active Directory, Wazuh, and MITRE ATT&CK add useful adjacent evidence.
-- Verbs are specific and varied. Technical terms lead the bullets without fabricated outcomes.
-- The security evidence is relevant, but the document does not prove every requested framework or tool. The score and Gaps panel must remain visible to the user.
-- The lower-page whitespace is the result of limited source content. It is not filled with generic claims or altered spacing.
+## Findings and fixes
 
-## GRC Analyst
+### Round 1
 
-![GRC Analyst final page](images/quality-grc_analyst-1.png)
+| Found on the page | Example (made up) | Fix |
+|---|---|---|
+| Padding by repetition: asked to lengthen a short line, the model repeated a phrase already in it | "Rotated backups for the file servers, testing restores of the backups for the file servers." | New `repeated_phrase` check (an added repeat of 2 to 6 words fails); prompt: never repeat a word group to make a line longer |
+| Broken parallel grammar | "Inspected HTTP flows during testing, and validating TLS settings" | New `mixed_tense` check; prompt gives the two correct shapes |
+| A master line with a buzzword won the line-length tiebreak | Master "Utilized Ansible ..." kept over a clean rewrite that was only too long | Bug fix: the master text competes on length only if it passes the writing checks itself (regression test in `tests/test_linefit.py`) |
+| A third "Built" | Same cause as above | Same fix |
 
-Match score: 40.5.
+Checked and fine: every result word on the pages ("reduce", "eliminate",
+"streamline") was already in its master line; bold appeared only on skills and
+never more than twice in a line; no banned phrases or dashes.
 
-Recruiter scan:
+### Round 2
 
-- Nessus remediation tracking, SIEM triage, Python reporting, and packet-filtering work are easy to find.
-- This is useful security operations evidence, but it does not show the same depth in governance, audits, enterprise risk, or control ownership. The resume does not invent those experiences.
-- The final wording is natural and direct. "Developed", "Analyzed", "Executed", "Configured", "Managed", "Constructed", "Simulated", and "Performed" avoid repeated openings within each role.
-- The source numbers remain visible and bold emphasis stays limited to relevant database skills.
+The model service dropped requests during the run (one sample got no rewrites at
+all), so the round was discarded. The code reports this in the audit
+(`llm_errors`) and keeps the master text, which is the safe outcome.
 
-## IT Systems Administrator
+### Round 3
 
-![IT Systems Administrator final page](images/quality-it_systems_administrator-1.png)
+| Sample | Rewritten | Weak | Repeats | Style | Invented | Bold | Line rule |
+|---|---|---|---|---|---|---|---|
+| SOC analyst | 19 / 25 | 0 | 0 | 0 | 0 | 0 | 2 flagged |
+| GRC analyst | 17 / 25 | 0 | 0 | 0 | 0 | 0 | 3 flagged |
+| IT / sysadmin | 15 / 25 | 0 | 0 | 0 | 0 | 0 | 2 flagged |
 
-Match score: 66.7.
+Reading the pages found one more pattern the checks cannot see: when shortening,
+the model sometimes cut meaning or grammar instead of filler ("Wrote backup
+script with retries" for "Wrote a backup script with exponential retry
+handling"), or paired a verb with the wrong object ("Assessed risk register"). The prompt (rewrite-v5) now says to cut filler words
+only, keep what a thing is or does, keep articles, and fit the verb to its object.
 
-Recruiter scan:
+### Round 4
 
-- Windows endpoint configuration, Active Directory, Python automation, firewall logs, and networking-related work form a credible systems administration narrative.
-- The 40-workstation metric and specific account-management tasks provide useful evidence quickly.
-- AWS, Entra ID, and other unproven requirements remain gaps rather than unsupported skills on the page.
-- The corrected opening now uses "Developed Python scripts" rather than the awkward "Automated Python scripts". The other bullets use precise action verbs and retain source facts.
+The first attempt lost the model service on two samples (no rewrites, kept as
+master), so those two were run again; the table is the fair run.
 
-## Final verdict
+| Sample | Rewritten | Weak | Repeats | Style | Invented | Bold | Line rule |
+|---|---|---|---|---|---|---|---|
+| SOC analyst | 20 / 25 | 0 | 0 | 0 | 0 | 0 | 1 flagged |
+| GRC analyst | 15 / 25 | 0 | 0 | 0 | 0 | 0 | 4 flagged |
+| IT / sysadmin | 14 / 25 | 0 | 1 | 0 | 0 | 0 | 2 flagged |
 
-All three samples are readable in a 30-second scan, use one rendered page, keep every bullet to one rendered line, and preserve the no-invention guarantee. The weakest area is role-specific evidence coverage, not presentation. The application correctly exposes that weakness through scores and Gaps instead of hiding it with fabricated content.
+Both round 3 problems are gone on the pages: shortened lines keep what a thing is
+("a backup script with exponential retry handling" stays whole) and verbs fit
+their objects ("Maintained a risk register").
 
-Validation at the time of this review: `164 passed, 1 skipped`. The skip is the opt-in real-resume golden test that requires licensed Calibri.
+Left as known, minor issues:
+
+- "Keep articles" sometimes adds one that reads oddly ("Patched the
+  printers"). Harmless, and easy to fix on the Export page.
+- A list can lose its last "and" when shortened ("servers, printers, laptops").
+- The one repeat above is a third "Built": a line that failed the line rule fell
+  back to its master wording, which also starts with "Built". The fallback keeps
+  the master text on purpose (it is always true); the verb count is shown in
+  Review.
+
+## What a person should still check
+
+- Lines flagged by the line rule (2 or 3 per resume) are shown in Review with the
+  measured target; they are still accurate, just not a perfect fit.
+- The checks cannot judge emphasis: whether the most relevant line of a role is
+  first. Reorder on the Export page if needed (Edit tab, or ask the chat).

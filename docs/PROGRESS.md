@@ -1,211 +1,300 @@
-# Resume Tailor v2 Progress
+# Resume Tailor v2: progress
 
-Last updated: 2026-12-13
-Integration branch: `feature/v2`
-Base: `main` at `71e89341d4c22d1acd7ffdb79df4b40bd8287f08`
+## How to resume
 
-## Recovery instructions
+- Work happens on branch `feature/v2`, in the worktree `.worktrees/feature-v2` (created from main `71e8934`).
+- If the worktree is gone: `git worktree add .worktrees/feature-v2 feature/v2`, then copy `.env` and `data/` from the main checkout (both are git-ignored).
+- Find the first unchecked box below and continue from there. Each phase ends with a commit named "Phase N: ...".
+- Before every commit: `uv run pytest` and `uv run ruff check` (once ruff is added).
+- Quality bar: never invent anything. Every bullet, number, tool, skill and certification must trace to `master_resume.json` or the Skills database.
+- Never commit `data/`, `*.db`, `.env`, the resume or generated outputs. `tests/test_repo_hygiene.py` checks this.
 
-Read this file before resuming. It records the required behavior, branch strategy, decisions, test status, and open issues. Work through unfinished phases in order. Do not push either remote. Do not merge into `main` without a new explicit user instruction.
+## Agreed decisions (from planning)
 
-Each phase gets a `feature/v2-phase-NN` branch. After its tests pass, merge that branch into `feature/v2` with `--no-ff`, update this file, and commit the phase record. Keep personal data, `.env`, `data/`, SQLite databases, resumes, and generated exports out of Git.
+- Push target: `origin` (Sanket's repo, a shared project). Changed 2026-12-17: `feature/v2` goes to main through a pull request that Sanket approves, not a local merge.
+- The name and contact block stays centered. Only section headings and their content move left.
+- If a bullet can't fit 1 or 2 lines after tightening: keep the closest valid text (or the original), flag it in Review, and still allow export.
+- Skills lines: every skill already on the master's lines, plus database skills that match the JD (placed and deduped). Other proven skills are added only to fill page 2.
+- Python Developer: 4 bullets (top 4 of 5); never trimmed. Role budgets live in config.
+- My years of experience come from role dates; the internship counts at half weight.
+- Lint: ruff (pyflakes, pycodestyle errors, import order).
+- Database: SQLite at `data/tailor.db` through SQLAlchemy 2.
+- Fetching: httpx, then Playwright through the installed Chrome. No login handling; pages behind a login are marked "needs paste".
+- Quality-review page images show the real resume, so they stay in `data/quality-review/`. Only the written critique is committed, unless the user says the images are fine to publish.
 
-## Product decisions
+## Phase 0: Setup
+- [x] Worktree and branch `feature/v2`
+- [x] PROGRESS.md with every phase as a checklist
+- [x] `.gitignore` covers `*.db` and `*.sqlite*`; hygiene test extended
+- [x] Default model id in `config/settings.toml` set to the one in use locally
 
-- Use the currently configured `data/master/Sanket_Muchhala_Resume.docx` and its `master_resume.json`.
-- Produce exactly one rendered PDF page. Measure the PDF, never estimate page count.
-- Use space through grounded content selection and concise rewriting. Never change fonts, margins, or spacing to force a fit.
-- Every bullet must occupy exactly one rendered line. No two-line bullets and no widow lines.
-- Content quality and factual grounding override page fill. If the constraints cannot be met, fail with actionable validation errors rather than inventing or padding content.
-- Role limits remain configurable. The originally requested named-role policies are supported even though those roles are absent from the current Sanket master.
-- Include the pre-existing DOCX importer fixes and resume-path change. Their tests must pass before the first phase commit.
-- Use sanitized synthetic-resume images in committed documentation. Keep real-resume renders and screenshots under ignored `data/` paths.
-- Automate skill placement, scoring, URL extraction, batch processing, collaborative editing, quality review, and validation as specified below.
-- Never invent a bullet, number, tool, skill, certification, outcome, or evidence link. All content must trace to `master_resume.json` or an eligible Skills database record.
+## Phase 1: Page length and bullet budget
+- [x] `[budget]` config: max_pages 2, min_pages 1.5, per-role min/max (by role position), fill_relevance
+- [x] Page fill measured from the rendered PDF (`tailor/render/measure.py`, pdfium character boxes)
+- [x] Selection applies role budgets (Network Analyst 5, Python Developer 4, IT Support 3, or 4 for fill)
+- [x] Fit loop trims: project/lab bullets, then whole projects, then IT Support's 4th
+- [x] Fit loop fills: keeps the fullest version that fits (all relevant project/lab bullets, IT Support's 4th if relevant). Extra proven skills join this list in Phase 5, once the database exists.
+- [x] Audit records page fill (`page_fill`) and bullets per role (`bullet_budget`)
+- [x] Tests: over-long trimmed to 2 pages; short filled to at least 1.5; role counts always hold (`tests/test_budget.py`)
+- [x] ruff added; `uv run ruff check` is clean
 
-## Baseline
+## Phase 2: Line length measured from the docx
+- [x] Measure the bullet paragraph's font, size, indent and usable width from the template (paragraph indent, else numbering, else style chain)
+- [x] Measure text width with fontTools using the real font file (bold runs with the bold face); Pillow as a cross-check
+- [x] Calibrate against line counts in the rendered master PDF; record max characters per line (`tailor linefit`)
+- [x] Rules: 1 or 2 lines, never 3; last line at least 40% of the width (`[lines]` in settings.toml)
+- [x] Rewrite tightens or rephrases rule breakers with a measured target, then re-checks; flags if still failing
+- [x] Review screen shows measured lines per bullet
+- [x] Tests: a 3-line bullet is rejected; a one-word last line is reworked (`tests/test_linefit.py`)
 
-- [x] Inspect current architecture, UI, rendering, validators, tests, and actual master structure.
-- [x] Create `feature/v2` from `main`.
-- [x] Record all phases and decisions in this file.
-- [x] Install Poppler for golden raster comparisons.
-- [ ] Obtain a licensed Calibri font installation for real PDF validation.
-- [x] Reach a green portable baseline test run.
+## Phase 3: Layout
+- [x] Section headings and centered section content left-aligned; name block stays centered
+- [x] Single column kept
+- [x] Golden test passes with only the alignment change; before/after page images (`docs/layout-before-after/`, synthetic resume)
 
-Initial baseline on 2026-12-13: `132 passed, 3 failed, 3 skipped`. All three failures were PDF tests blocked by missing Calibri. After installing Poppler and Carlito for portable synthetic fixtures, the baseline is `137 passed, 1 skipped`. The skip is the opt-in real-resume golden test, which still requires licensed Calibri.
-
-Pre-existing working changes accepted for v2:
-
-- `config/settings.toml`: selects the Sanket master DOCX.
-- `tailor/importer/docx_import.py`: fixes one-line role headers, labelled education details, and certification separators.
-- `tests/test_importer.py`: covers the importer fixes.
-
-## Phase 1: One-page content budget
-
-- [x] Add configurable role selection policies, including exact, minimum, and maximum bullet counts.
-- [x] Support the named Network Analyst, Python Developer, and IT Support Intern policies without hard-coding them into selection logic.
-- [x] Choose bullets by JD relevance and then source-grounded impact.
-- [x] Select the strongest grounded content for one page, using projects/labs and skill lines where relevant.
-- [x] If over one page, trim lowest-relevance project/lab bullets first, then optional role content while respecting configured floors.
-- [x] Refuse a result that cannot fit without changing layout or violating role floors.
-- [x] Audit the final rendered PDF for exactly one page and exact role bullet counts.
-- [x] Test over-long input, short input, infeasible input, relevance ordering, and role budgets.
-- [x] Run the full test suite and merge `feature/v2-phase-01` into `feature/v2`.
-
-Phase record: complete on `feature/v2-phase-01` and merged into `feature/v2`. `max_pages = 1` now means exactly one page. Role caps are policy-driven, with separate `policy_dropped_ids` so export cannot restore capped bullets. Trimming is category ordered: projects/labs, optional IT fourth bullet, skill lines, other optional role bullets, education details, summary. Relevance ties use source-backed numeric/outcome impact. Tests: `140 passed, 1 skipped`. Open issue: real-resume rendering still needs Calibri.
-
-## Phase 2: Exactly one measured line per bullet
-
-- [x] Read bullet font, size, indentation, and usable width from the actual DOCX.
-- [x] Resolve actual font files and measure text with Pillow/fontTools metrics.
-- [x] Extract existing bullet lines from the PDF and record maximum characters per line as a cross-check.
-- [x] Reject zero-line, multi-line, and overflowing bullets after real rendering.
-- [x] Give the rewrite step measured width feedback and retry with grounded tightening.
-- [x] Keep original source text when no valid rewrite can be produced, while marking export invalid until the content is resolved.
-- [x] Show measured pixel/point width, available width, utilization, and line count in Review.
-- [x] Test rejection of two-line bullets and successful grounded tightening of an over-wide bullet.
-- [x] Run the full test suite and merge `feature/v2-phase-02` into `feature/v2`.
-
-Phase record: complete on `feature/v2-phase-02` and merged into `feature/v2`. Pillow resolves exact font families through fontconfig or local font directories. DOCX left/right/hanging indentation is captured, including inherited paragraph styles. Width estimates include bold-term deltas and usable paragraph width. PDF layout extraction supplies authoritative visual line counts, with the shortest matching line span chosen to avoid prior-paragraph false matches. Review shows estimated or actual lines, width, capacity, and utilization. Tests: `142 passed, 1 skipped`. Open issue: actual Sanket font-metric and PDF verification still needs Calibri.
-
-## Phase 3: Left-aligned single-column layout
-
-- [x] Audit every section heading and content paragraph for alignment.
-- [x] Change only alignment properties needed to make headings and content left-aligned.
-- [x] Preserve fonts, spacing, margins, indentation, section order, and one-column ATS-safe structure.
-- [x] Run golden visual comparisons and save before/after page images.
-- [x] Confirm that visual differences are limited to intended alignment changes.
-- [x] Run the full test suite and merge `feature/v2-phase-03` into `feature/v2`.
-
-Phase record: complete on `feature/v2-phase-03` and merged into `feature/v2`. Normalization changes only non-left body alignment; page headers, right-side tab stops, and all other formatting remain untouched. Template cache version increased to 6. Synthetic before/after images are `docs/images/layout-before-1.png`, `layout-after-1.png`, and `layout-comparison-1.png`; direct inspection confirmed only centered headings moved left. Original-versus-aligned pixel difference was 0.5189%. Golden normalized-reference-versus-render comparison passed with 0.0000% difference. Tests: `143 passed, 1 skipped`. Open issue: real-resume before/after images and summary-alignment verification need Calibri.
-
-## Phase 4: Skills database and UI
-
-- [x] Add SQLAlchemy and SQLite persistence under ignored `data/`.
-- [x] Model name, canonical name, aliases, category, proficiency, usage contexts, evidence source IDs, first/last used, and notes.
-- [x] Add database schema initialization and safe migrations for later phases.
-- [x] Build Skills browse, search, category filter, add, edit, and delete UI.
-- [x] Show exactly where each skill is proven on the master resume.
-- [x] Add Discover suggestions grounded in master roles, projects, labs, coursework, and certifications.
-- [x] Require one-click approval before inserting any discovered skill.
-- [x] Mark records without evidence and proficiency as unproven and expose their eligibility for Phase 5 resume exclusion.
-- [x] Test aliases, evidence integrity, CRUD, discovery approval, and unproven-skill exclusion.
-- [x] Run the full test suite and merge `feature/v2-phase-04` into `feature/v2`.
-
-Phase record: complete on `feature/v2-phase-04` and merged into `feature/v2`. SQLAlchemy uses a versioned SQLite schema at `data/tailor.db`, with additional filename ignores and temporary test database isolation. Existing master skills sync once; duplicate aliases are resolved first-wins to avoid ambiguous matching. CRUD validates evidence source IDs and verbatim quotes. Discover returns at most 50 suggestions, strips inferred proficiency/dates/notes, rejects unknown or unsupported evidence, and never inserts. The UI supports search, filters, editing, deletion, evidence rows, and one-click approval. Tests: `147 passed, 1 skipped`. Decision: a record is resume eligible when it has evidence or proficiency, matching the requested rule. Actual exclusion from tailored output is the next phase.
+## Phase 4: Skills database and page
+- [x] SQLAlchemy models: Skill (name, canonical, aliases, category, proficiency, used_in, evidence, first/last used, notes), JD demand
+- [x] Seed from the master's skills
+- [x] Skills API: CRUD, search, category filter, evidence lookup
+- [x] Skills page: browse, search, filter, add, edit, delete, where it's proven
+- [x] Discover: AI suggests skills with evidence; one-click approve; never auto-adds
+- [x] Unproven skills (no evidence, no proficiency) shown as unproven and kept off resumes
 
 ## Phase 5: Automatic skill placement
+- [x] Remove the "I have this / Undecided / Leave out" UI
+- [x] JD terms in the database (aliases too) placed automatically under the right category and deduped
+- [x] Not in the database: left out and listed in a Gaps panel with "Add to my skills"
+- [x] Frameworks follow the same rule
+- [x] Placement reasons logged in audit_report
 
-- [x] Remove the I have this / Undecided / Leave out controls and manual decisions API.
-- [x] Match JD skills and frameworks through canonical names and aliases.
-- [x] Place eligible skills into JD-aware category groups with deterministic validation and deduplication.
-- [x] Leave unknown skills out automatically and show them in Gaps.
-- [x] Open a prefilled skill form from each gap without adding anything automatically.
-- [x] Log a one-line placement reason for every decision in `audit_report`.
-- [x] Test aliases, frameworks, deduplication, gaps, unknown categories, and audit reasons.
-- [x] Run the full test suite and merge `feature/v2-phase-05` into `feature/v2`.
+## Phase 6: Relevance and match scoring
+- [x] Skill weight: recency decay, proficiency, evidence strength, JD demand over time
+- [x] Extraction: required/preferred, years, education, clearance, citizenship, location/onsite
+- [x] Job match score from weighted parts (weights in config)
+- [x] Hard flags shown separately
+- [x] Output: score, breakdown chart, top 5 strengths, top 5 gaps, verdict with reason
+- [x] Bullet relevance uses the same engine
+- [x] Unit tests for the scoring math
 
-Phase record: complete on `feature/v2-phase-05` and merged into `feature/v2`. New API and CLI runs use only eligible database records. Stable `db.N` source IDs travel with tailored JSON, and the renderer resolves them without modifying master JSON. Alias matching covers skills, tools, frameworks, and other structured terms. AI category choices are restricted to known categories with deterministic fallback. Unknown and unproven terms become Gaps; their buttons only prefill the Skills form. Manual decisions endpoints and controls are removed, and every placement/gap has a named audit check. Tests: `148 passed, 1 skipped`.
+## Phase 7: Job links and batch mode
+- [x] URLs (one per line) or pasted text on the new application screen
+- [x] Fetch and extract: Greenhouse, Lever, Workday, Ashby, iCIMS, career pages; Playwright when JS is needed
+- [x] Blocked or login pages marked "needs paste"
+- [x] Fetched content treated as untrusted (extraction only)
+- [x] Jobs dashboard: company, title, score, flags, status; sort and filter
+- [x] Background queue with progress
+- [x] Export each, or download all as a zip with clear names
+- [x] Each job keeps its own resume, history and versions in the database
 
-## Phase 6: Explainable relevance and match scoring
+## Phase 8: Collaborative export page
+- [x] Live document preview from the real pipeline, refreshed after every change
+- [x] Chat turns requests into structured edit ops, shows a diff, applies on click
+- [x] Every edit runs the full validator; failures explained with the closest valid alternative
+- [x] Inline editing of bullets and skill lines
+- [x] Version history: undo, redo, named snapshots, export from any version
 
-- [x] Extract required/preferred skills, years, education, certifications, domain, tools, location, clearance, and citizenship requirements into structured data.
-- [x] Implement recency, proficiency, evidence-strength, and historical JD-demand skill weights.
-- [x] Implement configurable job-match weights for every requested component.
-- [x] Derive experience and education evidence from the master without invented assumptions.
-- [x] Show hard flags separately from the numeric score.
-- [x] Persist an overall score, component breakdown, top five strengths, top five gaps, verdict, and reasons.
-- [x] Add a breakdown chart to the Fit screen.
-- [x] Use the same scoring service for bullet relevance and job matching.
-- [x] Test all scoring math with fixed samples and boundary conditions.
-- [x] Run the full test suite and merge `feature/v2-phase-06` into `feature/v2`.
+## Phase 9: Content quality
+- [x] Strong specific verbs; no verb repeated within a role; substance first; outcomes only from the source
+- [x] Banned phrases, em dashes and buzzwords enforced; no repeated sentence patterns
+- [x] Bold only database skill terms, at most 2 per bullet
+- [x] Samples: SOC analyst, GRC analyst, IT/systems administration
+- [x] Render, rasterize, critique as a recruiter, fix and repeat
+- [x] `docs/quality-review.md`
 
-Phase record: complete on `feature/v2-phase-06` and merged into `feature/v2`. Extraction accepts new fields only with literal JD support. Skill scores use five-year recency decay, configured proficiency values, ordered evidence strengths, and normalized demand from the versioned jobs table. Job scoring has nine configurable components with weights that must sum to 1. Candidate experience uses non-overlapping role months. Required coverage includes frameworks. The UI shows component bars, strengths, gaps, verdict, reasons, and separate hard flags. Shared skill scores feed bullet relevance and selection. Fixed tests verify a 94.00 skill example, component summation, flags, verdicts, and pipeline reuse. Tests: `151 passed, 1 skipped`.
+## Phase 10: Finish and merge
+- [x] Full test suite, golden test and ruff pass
+- [x] README updated (features, setup, start command, scoring, no-invention guarantee, screenshots)
+- [x] PROGRESS.md fully checked off with a final summary
+- [x] Open a pull request from `feature/v2` into main for Sanket's review (replaces the local merge)
+- [x] Asked before pushing to origin (approved 2026-12-17)
 
-## Phase 7: Job URLs and batch mode
+---
 
-- [x] Accept multiple URLs and pasted text on New application.
-- [x] Fetch public pages safely with size, timeout, redirect, and private-network protections.
-- [x] Extract title, company, location, requirements, and responsibilities.
-- [x] Support Greenhouse, Lever, Workday, Ashby, iCIMS, JSON-LD, and generic career pages.
-- [x] Use Playwright only for JavaScript-dependent pages and mark blocked/login pages `needs paste`.
-- [x] Keep raw fetched and pasted content isolated to extraction; only validated structured requirements reach rewriting.
-- [x] Add a durable SQLite background queue with progress and restart recovery.
-- [x] Build a jobs dashboard with company, title, score, flags, status, sorting, and filtering.
-- [x] Keep tailored content, history, and per-job JSON runs linked to database records; collaborative versions arrive in Phase 8.
-- [x] Export individual DOCX/PDF files and a clearly named ZIP for a batch.
-- [x] Test adapters with local fixtures, blocked pages, queue recovery, batch isolation, and ZIP names.
-- [x] Run the full test suite and merge `feature/v2-phase-07` into `feature/v2`.
+## Log
 
-Phase record: complete on `feature/v2-phase-07` and merged into `feature/v2`. Fetching uses validated public HTTP(S), manual redirect limits, 2 MB caps, timeouts, JSON-LD and HTML extraction, host recognition for all requested platforms, and Playwright only for JavaScript markers. Blocked/login pages become needs_paste without bypass attempts. Durable jobs and queue leases have stale-owner recovery. Worker run IDs are assigned before analysis so every job keeps its own JSON history and score. Dashboard supports filters, sorting, paste recovery, review, export, and ZIP. Export names now include company and role. Chromium setup is in `run.sh`; startup/shutdown uses FastAPI lifespan. Tests cover Greenhouse JSON-LD, JavaScript fallback, blocked/private URLs, lease recovery, job isolation, paste recovery, review, exports, and ZIP filenames. Tests: `157 passed, 1 skipped`.
+### Phase 0 (done)
+- Done: worktree, PROGRESS.md, ignore rules for database files, hygiene test covers `data/tailor.db`, `*.sqlite` and `data/quality-review/`.
+- Decisions: see "Agreed decisions" above.
+- Open issues: none.
+- Tests: 136 passed (full suite, LibreOffice tests included).
 
-## Phase 8: Collaborative export editor
+### Phase 1 (done)
+- Done:
+  - `Budget` in `tailor/config.py`, read from `[budget]` in `config/settings.toml`. The old `render.max_pages` is still read as a fallback.
+  - `tailor/render/measure.py` reads pages and last-page fill from the PDF.
+  - `select()` takes the budget: role bullets are ranked by relevance plus a small impact tiebreak (`impact()` in `tailor/pipeline/match.py`: stated number or outcome), then cut to the role's max. Bullets between min and max go to `optional_ids`, and only if they mention a JD term and score at least `fill_relevance` x the role's best.
+  - Fit loop (`tailor/render/fit.py`): one removal order (projects and labs, then optional role bullets, then education details); it keeps the fullest version that fits.
+  - New model fields: `page_fill`, `optional_ids`, `excluded_ids` (for Phase 8 manual removals). `dropped_ids` is recomputed on every export.
+- Decisions:
+  - Role budgets are keyed by role position (newest first), not by employer name, so no employer names sit in the public config.
+  - "Fill" and "trim" use one removal order: projects first, then IT Support's 4th. The 4th is only a candidate when relevant.
+  - When even the fullest version is under 1.5 pages, `page_fill` fails with a plain reason ("every relevant item is already on the page"). Nothing is invented to fill it.
+- Results on the real resume (SOC sample): 1.94 pages, nothing trimmed; budget 5/4/3; every check passed.
+- Open issues: extra proven skills as page filler wait for the Skills database (Phase 4/5).
+- Tests: 141 passed; ruff clean.
 
-- [x] Define allowlisted structured edit operations for chat requests.
-- [x] Add a real DOCX/PDF preview beside a chat panel.
-- [x] Return structured operations and a readable diff without applying them immediately.
-- [x] Apply only after explicit user approval.
-- [x] Refresh the real rendered preview after each applied change.
-- [x] Add clickable bullet and skill-line editing through PDF coordinate mapping.
-- [x] Run fact, writing, one-line, role-budget, and one-page validation on every edit.
-- [x] Reject invalid edits with an explanation and offer the closest valid alternative.
-- [x] Persist versions, undo/redo, and named snapshots per job.
-- [x] Export DOCX and PDF from any saved version.
-- [x] Test operation allowlisting, diff approval, invalid edits, undo/redo, snapshots, and version export.
-- [x] Run the full test suite and merge `feature/v2-phase-08` into `feature/v2`.
+### Phase 2 (done)
+- Done:
+  - `tailor/render/linefit.py`: font file index (fontTools, all font folders), `LineFitter` (word wrap with real advance widths, bold face for bold runs), `issues()` (`too_long`, `widow`, each with a measured target in characters), `badness()`, `calibrate()`.
+  - `tailor linefit` prints the calibration.
+  - Rewrite (`tailor/pipeline/rewrite.py`, prompt `rewrite-v2`):
+    - Master bullets that already break the rule are sent with a `line_target`.
+    - Line problems are errors in the check, so they get a retry with the target, plus one extra retry only for bullets whose facts are fine but whose length is not.
+    - If none fits, the version closest to the rule (the master text included) is kept, with a warning. It is not marked as a fallback.
+  - `TailoredBullet.lines` and `last_line`, a `line_fit` audit check, line warnings on hand edits in the API, and a line meter on each Review card.
+- Calibration on the real resume:
+  - Usable width 527.4 pt (role bullets) and 527.1 pt (project bullets), Calibri 10.
+  - Predicted breaks match LibreOffice for 26 of 26 bullets.
+  - Longest full line: 127 characters (roles), 128 (projects).
+  - fontTools and Pillow agree within 0.11 pt.
+  - 16 of the 26 master bullets break the rule as written (2 at 3 lines, 14 with a last line under 40%). The rewrite step works on these.
+- Decisions:
+  - Width comes from fontTools advance widths without kerning. This matched LibreOffice exactly on every bullet, so no correction factor is used.
+  - A bullet that can't be made to fit stays exportable (agreed in planning), and `line_fit` fails with the list of flagged bullets.
+- Open issues: the free model is slow with the extra retries (a full rewrite took over 10 minutes). Real-resume results are added to the Phase 3 notes.
+- Tests: 150 passed; ruff clean.
 
-Phase record: complete on `feature/v2-phase-08` and merged into `feature/v2`. Four allowlisted operations cover master-backed bullet replacement, grounded rewrite, within-category skill reorder, and exact skill-line membership. Chat returns a proposal and word diff without changing current JSON. Proposals render the real PDF and pass all checks before Apply; invalid proposals offer a validated original-version alternative. Applied changes export both version-specific and current files. Version records support undo/redo, named snapshots, and independent downloads. Manual Review edits now use the same hard validator instead of saving warnings. PDF coordinates provide clickable hotspots with editor forms as fallback. Tests: `162 passed, 1 skipped`.
+### Phase 3 (done)
+- Done:
+  - `normalize_docx(..., left_align=True)` in `tailor/template/normalize.py`: section headings, and centered paragraphs inside sections, get a paragraph-level `w:jc="left"`. Styles, runs and spacing are untouched. Lines before the first heading and the page header are left alone.
+  - Template `BUILDER_VERSION` is now 6, so cached templates rebuild.
+  - `run_before_after()` and `tailor golden --before-after` render the reference with and without the change. They pass only if pages and text match and every differing pixel row lies on a moved line.
+- Results on the real resume:
+  - before/after: 5 headings moved (Education, Skills, Professional Experience, Certifications, Projects). Pages 2 and 2, text identical, every difference on a moved line. Images are in `data/golden/before-after/` (not committed).
+  - golden: PASS (page 1 0.036%, page 2 0.000%).
+- Decisions: the committed images come from the synthetic resume only, for privacy.
+- Open issues:
+  - A Phase 2 real-resume run (`tailor run samples/soc_analyst_jd.txt`) was still waiting on the slow free model at commit time. Check `data/runs/harborline-health/` for its result, or rerun it.
+  - Consider lowering the OpenAI client's built-in retries, or `timeout_seconds`. A single call can take about 9 minutes today.
+- Tests: 155 passed; ruff clean.
 
-## Phase 9: Content quality review
+### Follow-up after Phase 3
+- Real-resume run of the Phase 2 line rules (SOC sample, run 20261212-233629-163247):
+  - 22 of 25 bullets met the 1-or-2-line rule; 18 rewritten, 7 needed a retry, 3 kept their original text.
+  - 2.00 pages max, 1.77 pages filled; budget 5/4/3.
+  - Flagged: python-developer.b5 and reconpy.b1.
+  - The Cyberbit labs line was a false flag: it is an inline project (bold label and text in one paragraph), not a bullet.
+- Fixes:
+  - Inline project lines and the summary are exempt from bullet line rules (`LineFitter.applies`).
+  - OpenRouter: the client's hidden retries are off (`max_retries=0`), so one call can no longer stretch to about 9 minutes.
+  - An empty reply gets one more try, and 5xx errors are retried twice in our own loop.
+- Tests: 156 passed; ruff clean.
 
-- [x] Enforce strong action verbs and no repeated opening verb within a role.
-- [x] Keep technical substance first and preserve only source-backed outcomes and numbers.
-- [x] Enforce banned characters, phrases, buzzwords, and sentence-pattern variety.
-- [x] Bold only Skills database tool/skill terms, at most two per bullet.
-- [x] Add an IT/systems administration sample JD beside the SOC and GRC samples.
-- [x] Run all three samples through the complete pipeline with real rendering.
-- [x] Rasterize and inspect every final page, critique it from a technical recruiter's 30-second scan, improve weak output, and repeat.
-- [x] Write `docs/quality-review.md` with findings and sanitized final images; keep actual-resume renders ignored.
-- [x] Run the full test suite and merge `feature/v2-phase-09` into `feature/v2`.
+### Phase 4 (done)
+- Done:
+  - `tailor/db.py`: SQLAlchemy 2 models for skills (name, canonical, aliases, category, proficiency, evidence, first/last used, notes) and JD demand (terms per run). The file is opened on first use, so importing the app never creates `data/tailor.db`.
+  - Seeding from the master's skills lines is idempotent and never overwrites your edits. The API re-syncs after every master save.
+  - Lookup goes through aliases and `config/tech_lexicon.txt` (for example, "Azure AD" finds Microsoft Entra ID).
+  - Skills API: list/search/category filter, create, update, delete (refused for skills still on the master's lines), evidence lookup, evidence picker, Discover.
+  - Discover (`tailor/pipeline/discover.py`): the AI suggests skills, and the code keeps only those named in the cited master text. Nothing is saved until you click Approve.
+  - Skills page (`#/skills`): browse, search, filter, add, edit, delete, see where each skill is proven, Discover.
+  - Each new run records the terms its JD asks for (`record_demand`). Deleting a run removes its counts.
+- Decisions:
+  - Being on the master's skills lines counts as proof (user's call). Status is `proven` (linked evidence), `skills_line` (only on the skills lines) or `unproven` (no evidence, no proficiency; kept off resumes).
+  - The database path defaults to `tailor.db` next to `master/` and `runs/`, so tests that point the master at a temp folder get a temp database too.
+- Results on the real resume: 53 skills seeded (21 proven, 32 skills-line only).
+- Open issues: none.
+- Tests: 166 passed; ruff clean.
 
-Phase record: complete on `feature/v2-phase-09` and merged into `feature/v2`. Export now checks strong openings, verb variety, sentence patterns, and database-only bolding on every live bullet. Fact validation rejects dropped source metrics and source tools, not only invented additions. Three model-backed sanitized samples produced one-page outputs and inspected PNGs. First-pass Unicode hyphen mapping and awkward IT wording were corrected, then GRC and IT passed on rerun. `docs/quality-review.md` records scores, specific strengths, evidence gaps, corrections, and final images. Tests: `164 passed, 1 skipped`.
+### Phase 5 (done)
+- Done:
+  - `tailor/pipeline/placement.py` replaces `missing.py`. For each JD term and each common framework for the industry, it decides:
+    - already on your skills lines (master skill, or a database skill tied to one by alias): nothing to do;
+    - proven database skill (evidence or proficiency): placed under its category if that is one of your skills lines, else the closest line (frameworks prefer a compliance line); deduped against master skills and other placements;
+    - otherwise: a gap. Gaps note an unproven Skills-page entry (`skill_id`) so the UI offers "Prove it" instead of "Add to my skills".
+  - Certifications are never placed on skills lines and never added to the Certifications section (the old approval path did that). A missing certification is a gap; it goes on the resume only via the master.
+  - Page filler: up to `budget.fill_skills` (6) proven database skills the JD does not ask for, strongest evidence first. The fit loop treats them as one group, dropped first, and keeps them only when the page is under `min_pages` without them.
+  - `TailoredResume.placed_skills` and `gaps` replace `missing_skills_review`; old run files still load (the old field is ignored). `Decision`, `MissingSkill`, `decide()` and `POST /decisions` are gone.
+  - `POST /api/runs/{id}/placement` places again from the database as it is now; the Fit screen calls it on every visit, and rewrite places again too.
+  - `skill_placement` audit check lists each placement with its reason, the filler and the gaps. `no_orphan_skills` now checks placed skills are proven database skills.
+  - Fit screen: "Placed from your Skills page" (with reasons) and "Gaps" with "Add to my skills" / "Prove it". The Skills page takes `?add=`, `?edit=` and `&run=`, and returns to the run after saving.
+  - `tailor run` (CLI) uses the database too and records JD demand.
+- Decisions:
+  - Matching a database skill to a JD term uses exact name, alias or lexicon canonical only (no substring matches), so "Python" never pulls in an unrelated skill whose name contains it.
+  - Placed skills are never allowed into bullets; they only go on skills lines.
+- Results on the real data: Calder Ridge Financial run: 0 placed (the Skills page holds only the master's 53 skills so far), 25 gaps, 3 of them industry frameworks (SOX, GLBA, FFIEC).
+- Open issues: none.
+- Tests: 175 passed; ruff clean.
 
-## Phase 10: Documentation and final validation
+### Phase 6 (done)
+- Done:
+  - `tailor/pipeline/dates.py`: reads role dates ("April 2024 - January 2025", "June 2023 - Present", "2021 - 2022", "03/2020 - 05/2021", seasons), weighted months of experience (a shared month counts once, at the higher weight), and the recency decay.
+  - Extraction prompt `extract-v2`: required vs preferred, minimum years, minimum degree (and "or equivalent"), clearance, US citizenship, work setup and location. Code keeps each only when the JD text states it: years must sit next to "years" in the JD, a degree level needs a degree word, clearance and location must appear verbatim, citizenship needs "citizen", work setup needs its word. Preferred terms must be among the kept terms.
+  - `tailor/pipeline/score.py`:
+    - strength of a skill = proficiency x evidence kind x recency (+0.05 per extra evidence item, at most +0.10);
+    - each JD term takes the best strength of any proof (Skills-page skill, skills-line skill, job bullet with its role's recency, project/lab, certification, education); credit = shown_floor + (1 - shown_floor) x strength, 0 if unproven;
+    - parts: required, preferred, experience (years / years asked, capped), education; parts the JD gives no data for are dropped and the rest re-weighted;
+    - top 5 strengths and gaps; JD demand reorders them (never changes the score);
+    - hard flags (years, degree, clearance, citizenship, work setup, location) with ok / warn / fail / check; a fail makes the verdict "Long shot"; verdict bands from config.
+  - All weights in `[scoring]` in settings.toml (`Scoring` in config.py).
+  - Bullet relevance uses the same engine: requirement weights include the preferred factor, and the role recency boost uses the same decay by end date (position only when dates can't be read).
+  - Your details (clearance, citizenship, work setups, places) in `data/profile.json` (git-ignored; hygiene test covers it), `GET/PUT /api/profile`, edited from the Fit screen. Unset details show as "check", never fail.
+  - `TailoredResume.match`, recomputed with placement (analyze, every Fit visit, rewrite). History shows the match score and verdict.
+  - Fit screen: match ring, verdict and reason, breakdown bars (one per part: score, weight, points; hover text), hard requirements card, top strengths and gaps. Step 1 is now "Match and skills".
+- Decisions:
+  - Your years: role dates only, internships at half weight (2.5 years on the real master).
+  - Shown floor 0.6: with pure multiplication a strongly proven skill from a role that ended two years ago earned only about 0.8, so every match looked weak. Now being shown matters most and strength refines it.
+  - Defaults: proficiency strong 1.0 / working 0.9 / learning 0.65 / not set 0.9; evidence job 1.0, project and lab 0.9, cert 0.85, coursework 0.75, skills line only 0.7; half-life 6 years, floor 0.5; undated 0.85.
+  - Verdict bands: Strong 75, Good 60, Stretch 45, else Long shot.
+- Results on the real data (old v1-extracted runs, so every term counts as required): Harborline Health SOC Analyst 47.5 Stretch; Calder Ridge GRC Analyst 40.0 Long shot; Amazon SDE 9.0 Long shot.
+- Real model check (extract-v2, nvidia/nemotron-3.5-super-vl:free, samples/soc_analyst_jd.txt): every hard field matched the posting: 8 preferred terms (CySA+, GCIH, Defender for Endpoint, CrowdStrike Falcon, AWS, Azure, home lab, CTF), 1 year ("1 to 3 years"), bachelor's or equivalent, hybrid in Reston, VA, no clearance, no citizenship; 36 terms.
+- Open issues: generic JD keywords ("logging", "policies") can count as gaps even when related skills exist; better lexicon aliases would help (Phase 9 content work).
+- Tests: 214 passed (`tests/test_score.py` covers the scoring math); ruff clean.
 
-- [x] Update README features, setup, one start command, scoring, and no-invention guarantee in plain language.
-- [x] Add sanitized screenshots of every application page.
-- [x] Add and run Python lint and JavaScript syntax checks.
-- [x] Run the complete unit, integration, database, API, PDF, browser, queue, editor, and golden test suites.
-- [x] Verify `.gitignore` excludes secrets, personal data, SQLite files, resumes, and generated exports.
-- [x] Confirm every checklist item and record any honest remaining limitation.
-- [x] Merge `feature/v2-phase-10` into `feature/v2`.
-- [x] Stop on `feature/v2`; ask before any push or merge to `main`.
+### Phase 7 (done)
+- Done:
+  - `tailor/fetch.py`: job boards through their public JSON APIs (Greenhouse incl. embedded frames, Lever incl. EU, Ashby, Workday CXS, SmartRecruiters); any other page (iCIMS, career sites) through its schema.org JobPosting block, else the main visible text; pages built by JavaScript are rendered in your installed Chrome through Playwright and read again.
+  - Needs paste: LinkedIn, Indeed, Glassdoor, ZipRecruiter, Wellfound, Handshake (no request is made), sign-in pages (password field, login redirect, "sign in to view"), 401/403/429/503 and other HTTP errors, pages with no posting. Each with a plain reason.
+  - Untrusted page text: hidden elements (display:none, hidden, aria-hidden, scripts, forms, nav, footer) are dropped, and the text then goes through the same extraction-only path as a pasted JD. Title, company and location are single-line labels capped in length.
+  - Links to this computer or a private network are refused, and an httpx request hook checks every request (redirects included) before it is sent, so a redirect to 127.0.0.1 is never contacted.
+  - Jobs in the database (`jobs` and `versions` tables, same SQLite file): link, source, status, progress text, company, title, location, JD text, run id, score, verdict, flags, error. A version row is saved after each step (Analyzed, Rewritten, Exported, Tailored and exported, Rescored, Imported), holding the TailoredResume JSON and the exported file names.
+  - `tailor/jobs.py`: one background worker thread runs steps in order (queued, fetching, analyzing, ready; tailoring, done; needs_paste; error). Jobs left mid-step when the app stopped go back on the queue at startup.
+  - API: `POST /api/jobs` (links one per line, or a pasted posting; optional tailor-and-export), `GET /api/jobs`, `POST /api/jobs/{id}/paste`, `/retry`, `POST /api/jobs/tailor`, `GET /api/jobs/{id}/versions`, `DELETE /api/jobs/{id}`, `GET /api/jobs/download.zip?ids=&kind=pdf|docx|both`. Pasted runs from the New screen and runs made before Phase 7 get jobs too.
+  - UI: New application has "Paste a posting" and "Job links" modes; Jobs page with search, status filter, sort (newest, best match, company), queue progress, per-job actions (Paste posting, Retry, Tailor, Open, PDF, Delete), bulk Tailor selected and Download selected, Download all PDFs. It refreshes every 2.5 s while jobs are working.
+- Decisions:
+  - One worker, one job at a time: the free model is slow and LibreOffice should not run twice at once.
+  - Batch default is score only; tailoring (rewrite and export, minutes per job) is opt-in per batch or per job.
+  - Zip names: Company_Title_Name_Resume.pdf, duplicates numbered.
+- Live checks (public postings, fake model): Greenhouse (GitLab), Lever (Palantir), Ashby, Workday (NVIDIA) all read with title, company and full text; the NVIDIA page also read through JSON-LD and through Chrome; LinkedIn marked needs paste. A 5-link batch ran through the real worker; two jobs tailored and exported; the zip held 4 clearly named files.
+- Open issues: none.
+- Tests: 247 passed (`tests/test_fetch.py`, `tests/test_jobs.py`); ruff clean.
 
-Phase record: complete on `feature/v2-phase-10` and merged into `feature/v2`. README covers setup, the single `./run.sh` start command, every screen, scoring, and the no-invention guarantee. `tools/browser_review.py` drives all eight screens plus mobile Export in Chromium against a synthetic fixture and fake model, exercises inline PDF editing and chat approval, fails on page errors or horizontal overflow, and writes nine screenshots with `manifest.json` (all `data: synthetic`). Captures now scroll to the top and wait for Apply and toasts to settle, so the sticky header is not painted mid-page. Reviewing them found two UI bugs, now fixed in `ui/css/app.css`: `.progress` was absolutely positioned everywhere, so Fit's nine score bars and the Jobs progress bars stacked at the bottom of the first viewport instead of their rows (absolute positioning is now scoped to the Review toolbar); and icon-less `.checks` items (Top strengths, Top gaps, Hard flags) were squeezed into the 20px icon column, one word per line. Ruff (`E4,E7,E9,F,I`) passes; `node --check` passes on all 10 UI modules. `.gitignore` was checked with `git check-ignore` for `.env`, `data/`, SQLite files, resume `.docx`/`.pdf`, and exports; no personal file is tracked. Tests: `164 passed, 1 skipped` (the skip is the real-resume golden test, which needs Calibri).
+### Phase 8 (done)
+- Done:
+  - `tailor/edits.py`: every change is an EditOp (set_bullet, revert_bullet, remove, restore, move, add_skill), checked in order on a working copy and applied all or nothing. Rewording runs the full validator against the line's master text (no new numbers, dates, tools or names; no banned phrases or characters); line fit and verb variety come back as warnings. Remove and restore cover lines, whole roles and projects, master skills and placed skills; restore can also add back master lines that were not selected. Skills can only come from the master skills lines or proven Skills-page skills ("you" placements survive placing again).
+  - Refusals come with the closest version that passes: dashes fixed, or the clause that adds the new fact dropped, ranked by similarity to what was asked; otherwise it says your current wording is the closest.
+  - `tailor/pipeline/chat.py` (prompt chat-v1): the model gets the resume lines and ids, the master lines not shown and the skills you can add, never the JD. It returns ops only; failed rewordings get one retry with the reasons; nothing is applied until you click Apply.
+  - `tailor/history.py`: undo, redo and "go to step" in the database (`run_history`, `run_heads`); a new edit after undo drops the redo steps. Rewrites and re-placement are recorded once editing has started.
+  - Versions: named snapshots join the job's saved versions (Analyzed, Rewritten, Exported, ...); any version can be restored (as an undoable step) or exported on its own into `versions/<id>/` without touching the current resume.
+  - Live preview: `POST /api/runs/{id}/draft` runs the real export (fit loop included) into a draft folder and serves page images; skipped when nothing changed.
+  - API: `/edits` (with check_only), `/chat`, `/undo`, `/redo`, `/history/{seq}`, `/history`, `/snapshots`, `/versions/{vid}/restore|export|files/{kind}`, `/draft`, `/draft/{page}.png`; `GET /api/runs/{id}?editor=true` adds lines and skills that can be added back.
+  - UI: Export is now a two-column page: live preview on the left; Edit (inline lines, move, remove, master wording, add back, skill chips), Chat (proposals as diffs with checkboxes; refused ones show the alternative), History (edit steps, snapshots, restore and export any version) and Download and audit tabs on the right. Undo and Redo in the header and with Ctrl+Z / Ctrl+Shift+Z.
+- Checks: driven in Chrome (Playwright) with the synthetic resume: a refused inline edit and its alternative, a chat proposal applied, a snapshot, Ctrl+Z, a version export, a refused skill; light and dark. Real free model (synthetic resume): moved and shortened lines as asked and declined to add an invented "30%".
+- Open issues: none.
+- Tests: 265 passed (`tests/test_edits.py`); ruff clean.
 
-## Commit and test log
+### Phase 9 (done)
+- Done:
+  - New writing checks in `validate/lint.py` and `config/lint.toml`: `weak_verb` (Used, Worked, Helped, Responsible ...), `new_outcome` (a result word such as "ensuring" or "reducing" that the master line does not state; word forms matched by stem), `repeated_phrase` (a line that says the same 2 to 6 words more often than its master), `mixed_tense` ("Configured X, and validating Y"). On the Export page weak verbs and mixed tense are warnings; the rest refuse the edit with the closest valid line.
+  - Rewrite prompt rewrite-v5: substance first, specific verbs (weak list named), results only from the source, never repeat to lengthen, cut filler not meaning when shortening, verb fits its object, parallel grammar.
+  - Bold only on skill terms: master skills lines, proven or on-master Skills-page skills, and lexicon names (`bold_candidates` in `pipeline/run.py`), used by rewrite, hand edits and the bullet PATCH.
+  - Bug fix: in the line-fit tiebreak the master text competes only if it passes the writing checks itself (it had let a buzzword line win and caused a third "Built").
+  - `tailor quality`: runs sample postings through the whole pipeline into `data/quality/<out>/` (page PNGs, per-sample report, summary); nothing goes into `data/runs`. New sample `samples/it_sysadmin_jd.txt` (fictional).
+  - `docs/quality-review.md`: rules, four review rounds and their fixes (made-up examples only).
+- Checks: four rounds on the real resume with the free model (pages read each round; reviews kept in `data/quality/`, not committed). Final round: 0 weak openings, 0 invented results, 0 bold problems on all three samples; 1 to 4 lines per resume flagged for line fit.
+- Open issues: "keep articles" occasionally adds an odd one; a shortened list can lose its last "and"; a line-fit fallback to master text can bring back a third use of a verb. All minor and fixable on the Export page.
+- Tests: 275 passed (`tests/test_quality.py`, new cases in `tests/test_edits.py` and `tests/test_linefit.py`); ruff clean.
 
-| Phase | Branch/merge | Tests | Commit |
-| --- | --- | --- | --- |
-| Setup | `feature/v2` created | 137 passed, 1 skipped after portable fixtures | Included in Phase 1 |
-| Phase 1 | `feature/v2-phase-01` merged | 140 passed, 1 skipped | `390c8fe` and phase merge |
-| Phase 2 | `feature/v2-phase-02` merged | 142 passed, 1 skipped | `2a6737d` and phase merge |
-| Phase 3 | `feature/v2-phase-03` merged | 143 passed, 1 skipped | `a613b9b` and phase merge |
-| Phase 4 | `feature/v2-phase-04` merged | 147 passed, 1 skipped | `a1643a6` and phase merge |
-| Phase 5 | `feature/v2-phase-05` merged | 148 passed, 1 skipped | `4a96c1a` and phase merge |
-| Phase 6 | `feature/v2-phase-06` merged | 151 passed, 1 skipped | `c61a61f` and phase merge |
-| Phase 7 | `feature/v2-phase-07` merged | 157 passed, 1 skipped | `07bf528` and phase merge |
-| Phase 8 | `feature/v2-phase-08` merged | 162 passed, 1 skipped | `555ad73` and phase merge |
-| Phase 9 | `feature/v2-phase-09` merged | 164 passed, 1 skipped | `bb00f4e` and phase merge |
-| Phase 10 | `feature/v2-phase-10` merged | 164 passed, 1 skipped | see phase merge |
-| Final rendering verification | `00b253f` body headers, inline links, mixed bold | 165 passed, 1 skipped; Ruff, JS, browser and golden checks pass | `00b253f`, not pushed |
-
-## Open issues
-
-1. Calibri is absent, so actual-resume rendering and the real-resume golden test are blocked; the suite itself passes on portable fixtures. Poppler is installed and synthetic golden raster tests run successfully.
-2. The current master does not contain the originally named Way to Web or Matangi roles. Their policies are configurable and tested with fixtures; the Sanket master uses its own role policies.
-3. One-page and one-line constraints may make some JD outputs infeasible without content removal. The application reports this rather than fabricating or squeezing content.
+### Phase 10 (done)
+- Done:
+  - Fix: the job queue skips a step that is already waiting for the same job (a job requeued at startup was analyzed twice).
+  - Fix: importing old runs onto the dashboard waits while a job is still being worked on and not yet linked to its run (a refresh at that moment listed the job twice).
+  - README: features, setup, start command, every screen with new screenshots (Jobs and Skills added), how the match score works, why it never invents anything.
+- Checks: 277 tests passed (golden test included); ruff clean. Screenshots use the fictional demo resume only.
+- Open issues: the minor Phase 9 wording issues (odd added article, a lost "and" in a shortened list, a third use of a verb after a line-fit fallback).
 
 ## Final summary
+v2 turns the single-run tailor into an application tracker: a Skills database with proven skills and automatic placement, relevance and match scoring with hard requirements, a Jobs dashboard with job links and batch mode, a collaborative Export page (inline edits, chat, undo and redo, versions, live PDF preview) and content-quality checks with rewrite prompt v5. The rule that nothing is invented holds throughout: every line, number, tool, skill and certification traces to the master resume or a proven skill.
 
-All ten phases are implemented and merged into `feature/v2`. The working tree is clean. `origin/feature/v2` already contains the phase 10 merge, while the final rendering fix and this verification record remain local. No merge to `main` or new push has been made by this session. Real-resume PDF generation remains the only environmental blocker because licensed Calibri is unavailable.
+## Next step
+None: waiting for review of the pull request into main.

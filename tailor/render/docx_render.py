@@ -16,7 +16,6 @@ from docx.oxml.ns import qn
 from docxtpl import DocxTemplate
 
 from tailor.models import (
-    Decision,
     FitResult,
     JobRequirements,
     MasterResume,
@@ -166,7 +165,7 @@ def _verbatim(meta: TemplateMeta, key: str, *parts: list[dict]) -> bool:
 
 def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tpl: DocxTemplate) -> dict:
     meta = tp.meta
-    dropped = set(t.policy_dropped_ids) | set(t.dropped_ids)
+    dropped = set(t.dropped_ids)
     master_bullets = master.all_bullets()
     by_parent: dict[str, list[TailoredBullet]] = {}
     for b in t.bullets:
@@ -185,7 +184,7 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
             out.append({"v": key, "segs": segs, "verbatim": _verbatim(meta, key, segs)})
         return out
 
-    approved = [i for i in t.missing_skills_review if i.decision == Decision.approved]
+    placed = [p for p in t.placed_skills if p.key not in dropped]
     ctx: dict = {"show": {}}
 
     # Summary
@@ -200,16 +199,14 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
     ctx["show"]["summary"] = summary is not None
 
     # Skills
-    all_skills = [*master.skills, *t.database_skills]
-    skills_by_id = {s.source_id: s for s in all_skills}
+    skills_by_id = {s.source_id: s for s in master.skills}
     order_in_cat: dict[str, list[str]] = {}
-    for s in all_skills:
+    for s in master.skills:
         order_in_cat.setdefault(s.category, []).append(s.source_id)
     lines = []
     for cat in t.skill_category_order:
-        chosen = [skills_by_id[sid] for sid in t.skill_ids
-                  if sid not in dropped and skills_by_id[sid].category == cat]
-        extra = [i.term for i in approved if i.category == cat and i.kind != "certification"]
+        chosen = [skills_by_id[sid] for sid in t.skill_ids if skills_by_id[sid].category == cat]
+        extra = [p.name for p in placed if p.category == cat]
         if not chosen and not extra:
             continue
         v = meta.skills.get(cat)
@@ -286,9 +283,6 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
         if c.date:
             segs += segments(c.date, False, True)
         out_certs.append({"v": f"cert.{n}", "segs": segs, "verbatim": _verbatim(meta, f"cert.{n}", segs)})
-    for item in approved:
-        if item.kind == "certification":
-            out_certs.append({"v": "cert.0", "segs": segments(item.term, True, False)})
     ctx["certifications"] = out_certs
     ctx["show"]["certifications"] = bool(out_certs)
 

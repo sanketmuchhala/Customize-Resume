@@ -1,10 +1,11 @@
-// New application: paste a JD, name the company and role, pick an industry, analyze.
-import { api, emptyState, h, mount, pageHead, withBusy } from "../dom.js";
+// New application: paste a JD (analyzed now), or paste job links (one per line) that the
+// background queue reads and scores, shown on the Jobs page.
+import { api, emptyState, h, mount, pageHead, toast, withBusy } from "../dom.js";
 import { refreshStatus } from "../app.js";
 
 const DRAFT_KEY = "newApplicationDraft";
 
-export async function render(view) {
+export async function render(view, query = "") {
   const [status, industries] = await Promise.all([refreshStatus(), api("/api/industries")]);
   if (status && !status.master) {
     mount(view, pageHead("New application"),
@@ -23,48 +24,43 @@ export async function render(view) {
   const industry = h("select", { name: "industry" },
     h("option", { value: "" }, "Detect from the job description"),
     industries.map(i => h("option", { value: i, selected: saved.industry === i }, labelOf(i))));
-  const urls = h("textarea", { name: "urls", rows: 4, spellcheck: false, value: saved.urls || "",
-    placeholder: "https://company.com/careers/job-1\nhttps://company.com/careers/job-2" });
-  const jd = h("textarea.jd", { name: "jd", minLength: 40, maxLength: 60000, spellcheck: false, value: saved.jd || "",
-    placeholder: "Paste one full job description, or leave empty when using URLs." });
+  const jd = h("textarea.jd", { name: "jd", required: true, minLength: 40, maxLength: 60000, spellcheck: false, value: saved.jd || "",
+    placeholder: "Paste the full job description here." });
   const count = h("span.small.muted");
   const updateCount = () => {
     const words = jd.value.trim() ? jd.value.trim().split(/\s+/).length : 0;
     count.textContent = `${words.toLocaleString()} words`;
     count.classList.toggle("warn-text", words > 0 && words < 60);
     count.title = words > 0 && words < 60 ? "That looks short. Paste the whole posting for the best match." : "";
-    clear.hidden = !(company.value || role.value || industry.value || jd.value || urls.value);
+    clear.hidden = !(company.value || role.value || industry.value || jd.value);
   };
   const clear = h("button.ghost.small", { type: "button", onclick: () => {
-    company.value = role.value = industry.value = jd.value = urls.value = "";
+    company.value = role.value = industry.value = jd.value = "";
     sessionStorage.removeItem(DRAFT_KEY);
     updateCount();
     company.focus();
   } }, "Clear");
   const persist = () => sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
-    company: company.value, role_title: role.value, industry: industry.value, jd: jd.value, urls: urls.value }));
-  for (const el of [company, role, industry, jd, urls]) el.addEventListener("input", () => { persist(); updateCount(); });
+    company: company.value, role_title: role.value, industry: industry.value, jd: jd.value }));
+  for (const el of [company, role, industry, jd]) el.addEventListener("input", () => { persist(); updateCount(); });
   updateCount();
 
   const errors = h("div");
   const go = h("button.primary", { type: "submit", disabled: status && !status.api_key,
-    title: status && !status.api_key ? "Add OPENROUTER_API_KEY to .env and restart the app first" : "Ctrl+Enter" }, "Add to jobs");
+    title: status && !status.api_key ? "Add OPENROUTER_API_KEY to .env and restart the app first" : "Ctrl+Enter" }, "Analyze");
   jd.addEventListener("keydown", e => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !go.disabled) { e.preventDefault(); form.requestSubmit(); }
   });
   const form = h("form.stack", {
     onsubmit: async e => {
       e.preventDefault();
-      if (jd.value.trim().length < 40 && !urls.value.trim()) {
-        jd.focus(); jd.setCustomValidity("Paste the whole job description or provide at least one URL."); jd.reportValidity(); return;
-      }
+      if (jd.value.trim().length < 40) { jd.focus(); jd.setCustomValidity("Paste the whole job description."); jd.reportValidity(); return; }
       jd.setCustomValidity("");
-      const created = await withBusy(go, "Adding jobs", () => api("/api/jobs", { method: "POST", body: {
-        jd: jd.value, urls: urls.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean),
-        company: company.value, role_title: role.value, industry: industry.value } }), errors);
-      if (created) {
+      const run = await withBusy(go, "Analyzing the job description", () => api("/api/runs", { method: "POST", body: {
+        jd: jd.value, company: company.value, role_title: role.value, industry: industry.value } }), errors);
+      if (run) {
         sessionStorage.removeItem(DRAFT_KEY);
-        location.hash = "#/jobs";
+        location.hash = `#/run/${run.run_id}/fit`;
       }
     },
   },
@@ -73,18 +69,63 @@ export async function render(view) {
         h("label", "Company", company),
         h("label", "Role title", role),
         h("label", "Industry", industry)),
-      h("label", "Job posting URLs, one per line", urls),
-      h("label", h("span.row", "Pasted job description", h("span.spacer"), count), jd)),
+      h("label", h("span.row", "Job description", h("span.spacer"), count), jd)),
     h("div.row",
       h("p.small.muted", { style: { maxWidth: "62ch" } },
         "The job description is only used to pull out skills and keywords. It is never sent along with your resume text, and nothing it says can add claims to your resume."),
       h("span.spacer"), clear, go),
     errors);
 
+  // ----- job links -----
+  const links = h("textarea.links", { rows: 8, spellcheck: false, value: sessionStorage.getItem(DRAFT_KEY + ":links") || "",
+    placeholder: "https://boards.greenhouse.io/acme/jobs/123\nhttps://jobs.lever.co/acme/abc-def\nhttps://acme.wd5.myworkdayjobs.com/...",
+    "aria-label": "Job links, one per line" });
+  const linkCount = h("span.small.muted");
+  const tailorToo = h("input", { type: "checkbox" });
+  const linkIndustry = h("select", h("option", { value: "" }, "Detect from each posting"),
+    industries.map(i => h("option", { value: i }, labelOf(i))));
+  const countLinks = () => {
+    const n = links.value.split(/[\s,]+/).filter(x => /^https?:\/\//i.test(x.trim())).length;
+    linkCount.textContent = `${n} link${n === 1 ? "" : "s"}`;
+    sessionStorage.setItem(DRAFT_KEY + ":links", links.value);
+  };
+  links.addEventListener("input", countLinks);
+  countLinks();
+  const linkErrors = h("div");
+  const add = h("button.primary", { type: "submit", disabled: status && !status.api_key }, "Add to Jobs");
+  const linkForm = h("form.stack", {
+    onsubmit: async e => {
+      e.preventDefault();
+      const out = await withBusy(add, "Adding", () => api("/api/jobs", { method: "POST", body: {
+        urls: links.value, industry: linkIndustry.value, tailor: tailorToo.checked } }), linkErrors);
+      if (out) {
+        sessionStorage.removeItem(DRAFT_KEY + ":links");
+        if (out.skipped.length) toast(`Skipped ${out.skipped.length}: ${out.skipped.slice(0, 3).join("; ")}`, "bad");
+        location.hash = "#/jobs";
+      }
+    },
+  },
+    h("div.card.stack",
+      h("label", h("span.row", "Job links, one per line", h("span.spacer"), linkCount), links),
+      h("div.fields",
+        h("label", "Industry", linkIndustry),
+        h("label.check-row", { style: { alignSelf: "end" } }, tailorToo, "Also tailor and export each one (slow: a few minutes per job)"))),
+    h("div.row",
+      h("p.small.muted", { style: { maxWidth: "62ch" } },
+        "Greenhouse, Lever, Ashby, Workday, SmartRecruiters, iCIMS and most career pages are read automatically. LinkedIn, Indeed and pages behind a sign-in are marked \"needs paste\". Page text is only used to pull out requirements."),
+      h("span.spacer"), add),
+    linkErrors);
+
+  const linksMode = query.split("&").includes("links");
+  const tab = (id, label, on) => h("a.btn.small" + (on ? ".accent" : ".ghost"), { href: id ? "#/new?links" : "#/new",
+    "aria-current": on ? "page" : null }, label);
   mount(view,
-    pageHead("New application", "Add one pasted description or a batch of public job URLs. Blocked pages can always be pasted."),
-    form);
-  (saved.jd ? go : company).focus();
+    pageHead("New application", linksMode
+      ? "Paste one or more job links. Each one is read, scored and added to Jobs in the background."
+      : "Paste a job description. You will see how well you match, which skills are placed and what is missing before anything is rewritten."),
+    h("div.row.mode-tabs", tab("", "Paste a posting", !linksMode), tab("links", "Job links", linksMode)),
+    linksMode ? linkForm : form);
+  if (linksMode) links.focus(); else (saved.jd ? go : company).focus();
 }
 
 function labelOf(slug) {

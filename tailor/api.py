@@ -6,12 +6,15 @@ through app.state.llm_factory, so tests can swap in a fake.
 
 from __future__ import annotations
 
-import io
+import hashlib
+import json
 import logging
 import re
 import shutil
-import zipfile
+import threading
+from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -24,22 +27,26 @@ from starlette.types import Scope
 
 from tailor import ROOT
 from tailor.config import Settings, load_settings
-from tailor.db import Database
-from tailor.db.discover import discover_skills
-from tailor.db.jobs import JobStore
-from tailor.db.skills import SkillInput, SkillStore, master_sources
-from tailor.db.versions import VersionStore
-from tailor.editor import EditError, EditOperation, VersionedEditor
+from tailor.db import DuplicateSkill, SkillIn, SkillsDB, evidence_items, to_out
+from tailor.edits import EditOp, Editor, EditRefused, apply_ops
+from tailor.fetch import Fetched, check_url, fetch_job
+from tailor.history import History
 from tailor.importer.docx_import import carry_ids, import_docx
-from tailor.jobs.worker import JobWorker
+from tailor.jobs import JobQueue, JobsDB, Steps, build_zip, job_out, new_batch, split_urls, zip_name
 from tailor.llm.base import CachedLLM, LLMError
-from tailor.models import MasterResume
+from tailor.models import BulletStatus, MasterResume, Severity, TailoredResume
 from tailor.pipeline import run as pipeline
+from tailor.pipeline.chat import outline as chat_outline
+from tailor.pipeline.chat import propose as chat_propose
+from tailor.pipeline.match import Matcher
+from tailor.pipeline.rewrite import LINE_CODES, apply_bold, recheck_edit
 from tailor.pipeline.run import JDError
+from tailor.pipeline.select import select
+from tailor.profile import Profile, load_profile, save_profile
 from tailor.render.docx_render import RenderError
-from tailor.render.edit_map import pdf_edit_map
 from tailor.render.fit import export, export_basename
 from tailor.render.fonts import FontError
+from tailor.render.linefit import kind_for
 from tailor.render.pdf import PdfError, page_image
 from tailor.store import Store, StoreError
 from tailor.template.build import TemplateError
@@ -68,23 +75,36 @@ class NewRun(BaseModel):
 
 
 class NewJobs(BaseModel):
-    jd: str = Field(default="", max_length=60_000)
-    urls: list[str] = Field(default_factory=list, max_length=50)
+    urls: str = Field(default="", max_length=60_000)  # links, one per line
+    jd: str = Field(default="", max_length=60_000)  # or one pasted posting
     company: str = Field(default="", max_length=120)
     role_title: str = Field(default="", max_length=120)
     industry: str = Field(default="", max_length=40)
+    tailor: bool = False  # also rewrite and export once analyzed
 
 
-class PasteJob(BaseModel):
+class PasteJD(BaseModel):
     jd: str = Field(min_length=40, max_length=60_000)
+    company: str = Field(default="", max_length=120)
+    role_title: str = Field(default="", max_length=120)
 
 
-class ChatRequest(BaseModel):
-    message: str = Field(min_length=3, max_length=4000)
+class JobIds(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
 
 
-class SnapshotRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+class EditsIn(BaseModel):
+    ops: list[EditOp] = Field(min_length=1, max_length=40)
+    label: str = Field(default="", max_length=200)
+    check_only: bool = False
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class SnapshotIn(BaseModel):
+    name: str = Field(default="", max_length=100)
 
 
 class BulletAction(BaseModel):
@@ -110,43 +130,37 @@ def _diff_masters(old: MasterResume | None, new: MasterResume) -> dict:
     }
 
 
-def _job_json(record) -> dict:
-    return {
-        "run_id": record.run_id, "company": record.company, "role_title": record.role_title,
-        "status": record.status, "url": record.url, "location": record.location,
-        "platform": record.platform, "score": record.score, "flags": record.flags,
-        "progress": record.progress, "error": record.error, "created_at": record.created_at,
-    }
-
-
 def create_app(settings: Settings | None = None,
-               llm_factory: Callable[[Settings], CachedLLM] | None = None) -> FastAPI:
+               llm_factory: Callable[[Settings], CachedLLM] | None = None,
+               fetcher: Callable[[str], Fetched] | None = None) -> FastAPI:
     settings = settings or load_settings()
 
     @asynccontextmanager
-    async def lifespan(application):
-        if settings.worker_enabled:
-            application.state.job_worker.start()
+    async def lifespan(app: FastAPI):
+        # Jobs left mid-step when the app last stopped go back on the queue.
+        app.state.jobs.reset_interrupted()
+        for row in app.state.jobs.all():
+            if row.status == "queued":
+                app.state.job_queue.submit(row.id, "tailor" if row.tailor_after and row.run_id else "analyze")
+        app.state.job_queue.start()
         yield
-        application.state.job_worker.stop()
 
     app = FastAPI(title="Resume Tailor", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.settings = settings
     app.state.llm_factory = llm_factory or _default_llm_factory
     store = Store(settings.master_json, settings.runs_dir)
-    skills = SkillStore(Database(settings.database_path or settings.runs_dir.parent / "tailor.db"))
-    app.state.skill_store = skills
-    jobs = JobStore(skills.database)
-    app.state.job_store = jobs
-    versions = VersionStore(skills.database)
-    editor = VersionedEditor(settings, store, versions)
-    app.state.version_store = versions
-    app.state.editor = editor
-    worker = JobWorker(settings, store, skills, jobs, lambda s: llm())
-    app.state.job_worker = worker
+    skills_db = SkillsDB(settings.db)
+    app.state.skills_db = skills_db
+    jobs = JobsDB(skills_db)
+    app.state.jobs = jobs
 
-    if store.has_master():
-        skills.sync_master(store.load_master())
+    def sync_skills():
+        """Bring master skills into the database (adds new ones; never overwrites your edits)."""
+        if store.has_master():
+            master = store.load_master()
+            skills_db.seed_from_master(master, settings.lexicon())
+            return master
+        return None
 
     def llm() -> CachedLLM:
         try:
@@ -237,7 +251,7 @@ def create_app(settings: Settings | None = None,
     def put_master(master: MasterResume):
         from_import = not store.has_master()  # first save of a draft brings its layout
         warnings = store.save_master(master, from_import=from_import)
-        skills.sync_master(master)
+        sync_skills()
         return {"saved": True, "warnings": warnings}
 
     @app.post("/api/master/import")
@@ -274,201 +288,91 @@ def create_app(settings: Settings | None = None,
     def accept_draft():
         draft = store.load_draft()
         warnings = store.save_master(draft, from_import=True)
-        skills.sync_master(draft)
         store.draft_json.unlink(missing_ok=True)
+        sync_skills()
         return {"saved": True, "warnings": warnings}
 
+    def context(master) -> pipeline.Context:
+        """The Skills database now (synced with the master), your details and JD demand."""
+        sync_skills()
+        return pipeline.Context(known=skills_db.known(_valid_ids(master)),
+                                profile=load_profile(settings.profile_path),
+                                demand=skills_db.demand(), jd_count=skills_db.jd_count())
+
     # ----- skills -----
+    def _valid_ids(master) -> set[str]:
+        return set(evidence_items(master)) if master else set()
+
+    def _check_evidence(body: SkillIn, master) -> None:
+        bad = [e for e in body.evidence if e not in _valid_ids(master)]
+        if bad:
+            raise HTTPException(400, f"Not items on your master resume: {', '.join(bad[:5])}.")
+
     @app.get("/api/skills")
     def list_skills(q: str = "", category: str = ""):
-        master = store.load_master()
-        return {
-            "skills": skills.list(q, category),
-            "sources": {source_id: values["label"] for source_id, values in master_sources(master).items()},
-            "categories": skills.categories(),
-        }
+        master = sync_skills()
+        ids = _valid_ids(master)
+        cats = list(dict.fromkeys((master.order.skill_categories if master else []) + skills_db.categories()))
+        return {"skills": [to_out(r, ids) for r in skills_db.search(q, category)], "categories": cats}
 
     @app.post("/api/skills")
-    def create_skill(body: SkillInput):
+    def create_skill(body: SkillIn):
+        master = sync_skills()
+        _check_evidence(body, master)
         try:
-            return skills.create(body, store.load_master())
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
+            row = skills_db.create(body, settings.lexicon())
+        except DuplicateSkill as e:
+            raise HTTPException(409, str(e)) from e
+        return to_out(row, _valid_ids(master))
 
     @app.put("/api/skills/{skill_id}")
-    def update_skill(skill_id: int, body: SkillInput):
+    def update_skill(skill_id: int, body: SkillIn):
+        master = store.load_master() if store.has_master() else None
+        _check_evidence(body, master)
         try:
-            return skills.update(skill_id, body, store.load_master())
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
+            row = skills_db.update(skill_id, body, settings.lexicon())
+        except KeyError:
+            raise HTTPException(404, "No such skill.") from None
+        except DuplicateSkill as e:
+            raise HTTPException(409, str(e)) from e
+        return to_out(row, _valid_ids(master))
 
     @app.delete("/api/skills/{skill_id}")
     def delete_skill(skill_id: int):
-        try:
-            skills.delete(skill_id)
-            return {"deleted": skill_id}
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
+        row = skills_db.get(skill_id)
+        if row is None:
+            raise HTTPException(404, "No such skill.")
+        if row.master_id and store.has_master() and any(
+                sk.source_id == row.master_id for sk in store.load_master().skills):
+            raise HTTPException(409, f'"{row.name}" is on your master skills lines. Remove it from the '
+                                     "master resume first, or it would come back on the next sync.")
+        skills_db.delete(skill_id)
+        return {"deleted": True}
+
+    @app.get("/api/skills/{skill_id}/evidence")
+    def skill_evidence(skill_id: int):
+        row = skills_db.get(skill_id)
+        if row is None:
+            raise HTTPException(404, "No such skill.")
+        master = store.load_master() if store.has_master() else None
+        items = evidence_items(master) if master else {}
+        ids = list(row.evidence or []) + ([row.master_id] if row.master_id else [])
+        return [items[i].__dict__ for i in dict.fromkeys(ids) if i in items]
+
+    @app.get("/api/evidence-items")
+    def all_evidence_items():
+        """Every master item a skill can be linked to, for the evidence picker."""
+        master = store.load_master()
+        return [it.__dict__ for it in evidence_items(master).values() if it.kind != "skills_line"]
 
     @app.post("/api/skills/discover")
-    def discover():
-        return discover_skills(llm(), store.load_master(), skills)
+    def discover_skills():
+        from tailor.pipeline.discover import discover
 
-    # ----- collaborative versions -----
-    @app.get("/api/jobs/{run_id}/versions")
-    def list_versions(run_id: str):
-        versions.ensure_initial(store, run_id)
-        return [{"version": record.version, "name": record.name, "created_at": record.created_at,
-                 "operations": record.operations} for record in versions.list(run_id)]
-
-    @app.post("/api/jobs/{run_id}/versions")
-    def snapshot(run_id: str, body: SnapshotRequest):
-        tailored, master, _ = load(run_id)
-        record = versions.create(run_id, tailored, master, [], body.name)
-        return {"version": record.version, "name": record.name}
-
-    @app.post("/api/jobs/{run_id}/undo")
-    def undo(run_id: str):
-        current = jobs.get(run_id).current_version
-        if current <= 1:
-            raise HTTPException(400, "Nothing to undo.")
-        tailored, master, _ = versions.get(run_id, current - 1)
-        versions.set_current(run_id, current - 1)
-        store.save_run(tailored)
-        export(tailored, master, settings, store.find_run(run_id), basename=export_basename(master, tailored))
-        return tailored
-
-    @app.post("/api/jobs/{run_id}/redo")
-    def redo(run_id: str):
-        current = jobs.get(run_id).current_version
-        available = [record.version for record in versions.list(run_id)]
-        if current + 1 not in available:
-            raise HTTPException(400, "Nothing to redo.")
-        tailored, master, _ = versions.get(run_id, current + 1)
-        versions.set_current(run_id, current + 1)
-        store.save_run(tailored)
-        export(tailored, master, settings, store.find_run(run_id), basename=export_basename(master, tailored))
-        return tailored
-
-    @app.post("/api/jobs/{run_id}/versions/{version}/export")
-    def export_version(run_id: str, version: int):
-        tailored, master, _ = versions.get(run_id, version)
-        directory = store.find_run(run_id) / "versions" / str(version)
-        result = export(tailored, master, settings, directory, basename=export_basename(master, tailored))
-        return {"pages": result.pages, "version": version,
-                "files": sorted(p.name for p in directory.iterdir() if p.suffix in (".docx", ".pdf"))}
-
-    @app.get("/api/jobs/{run_id}/versions/{version}/files/{kind}")
-    def download_version(run_id: str, version: int, kind: Literal["docx", "pdf"]):
-        directory = store.find_run(run_id) / "versions" / str(version)
-        files = sorted(directory.glob(f"*.{kind}"))
-        if not files:
-            raise HTTPException(404, "Export this version first.")
-        return FileResponse(files[0], filename=files[0].name)
-
-    @app.post("/api/runs/{run_id}/chat")
-    def chat(run_id: str, body: ChatRequest):
-        try:
-            return editor.chat(run_id, body.message, llm())
-        except EditError as e:
-            raise HTTPException(400, str(e)) from e
-
-    @app.post("/api/runs/{run_id}/operations")
-    def operations(run_id: str, body: list[EditOperation]):
-        try:
-            return editor.propose(run_id, body)
-        except EditError as e:
-            raise HTTPException(400, str(e)) from e
-
-    @app.post("/api/proposals/{token}/apply")
-    def apply_proposal(token: str):
-        try:
-            tailored, _, version, _ = editor.apply(token)
-            jobs.status(tailored.run_id, "reviewed")
-            return {"run": tailored, "version": version}
-        except (EditError, ValueError) as e:
-            raise HTTPException(400, str(e)) from e
-
-    @app.get("/api/proposals/{token}/preview/{page}.png")
-    def proposal_preview(token: str, page: int):
-        try:
-            proposal = versions.proposal(token)
-        except ValueError as e:
-            raise HTTPException(404, str(e)) from e
-        pdf = Path(proposal.directory) / "proposal.pdf"
-        if not pdf.exists():
-            raise HTTPException(404, "No proposal PDF.")
-        image = page_image(pdf, page, Path(proposal.directory) / f"preview-{page}.png")
-        return FileResponse(image, media_type="image/png", headers={"Cache-Control": "no-store"})
-
-    # ----- batch jobs -----
-    @app.post("/api/jobs")
-    def create_jobs(body: NewJobs):
-        if not body.urls and len(body.jd.strip()) < 40:
-            raise HTTPException(422, "Paste a full job description or provide at least one job URL.")
-        records = []
-        for url in body.urls:
-            records.append(jobs.create(url=url.strip(), company=body.company.strip(),
-                                       role_title=body.role_title.strip(), industry=body.industry.strip()))
-        if body.jd.strip():
-            records.append(jobs.create(jd=body.jd.strip(), company=body.company.strip(),
-                                       role_title=body.role_title.strip(), industry=body.industry.strip()))
-        worker.notify()
-        return [_job_json(record) for record in records]
-
-    @app.get("/api/jobs")
-    def list_jobs(status: str = "", minimum_score: float = 0, sort: str = "score"):
-        return [_job_json(record) for record in jobs.list(status=status, minimum_score=minimum_score, sort=sort)]
-
-    @app.get("/api/jobs/export.zip")
-    def export_jobs_zip():
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-            for record in jobs.list(status="exported"):
-                _, _, directory = load(record.run_id)
-                for path in sorted(directory.glob("*.docx")) + sorted(directory.glob("*.pdf")):
-                    archive.write(path, path.name)
-        return Response(buffer.getvalue(), media_type="application/zip",
-                        headers={"Content-Disposition": 'attachment; filename="resume-tailor-jobs.zip"'})
-
-    @app.get("/api/jobs/{run_id}")
-    def get_job(run_id: str):
-        try:
-            return _job_json(jobs.get(run_id))
-        except ValueError as e:
-            raise HTTPException(404, str(e)) from e
-
-    @app.post("/api/jobs/{run_id}/paste")
-    def paste_job(run_id: str, body: PasteJob):
-        jobs.paste(run_id, body.jd.strip())
-        worker.notify()
-        return _job_json(jobs.get(run_id))
-
-    @app.post("/api/jobs/{run_id}/tailor")
-    def requeue_job(run_id: str):
-        jobs.requeue(run_id)
-        worker.notify()
-        return _job_json(jobs.get(run_id))
-
-    @app.post("/api/jobs/{run_id}/reviewed")
-    def reviewed_job(run_id: str):
-        jobs.status(run_id, "reviewed")
-        return _job_json(jobs.get(run_id))
-
-    @app.post("/api/jobs/{run_id}/export")
-    def export_job(run_id: str):
-        jobs.get(run_id)
-        tailored, master, directory = load(run_id)
-        base = export_basename(master, tailored)
-        for old in list(directory.glob("*.docx")) + list(directory.glob("*.pdf")):
-            old.unlink()
-        tailored.dropped_ids = []
-        result = export(tailored, master, settings, directory, basename=base)
-        store.save_run(tailored)
-        jobs.complete(tailored, status="exported")
-        return {"run": tailored, "files": sorted(p.name for p in directory.iterdir()
-                if p.suffix in (".docx", ".pdf")), "pages": result.pages,
-                "job": _job_json(jobs.get(run_id))}
+        master = sync_skills()
+        if master is None:
+            raise HTTPException(404, "No master resume yet. Import your .docx first.")
+        return {"proposals": [p.__dict__ for p in discover(master, skills_db, llm(), settings.lexicon())]}
 
     # ----- runs -----
     @app.get("/api/runs")
@@ -480,34 +384,73 @@ def create_app(settings: Settings | None = None,
         master = store.load_master()
         t = pipeline.analyze(master, body.jd, llm(), settings, company=body.company.strip(),
                              role_title=body.role_title.strip(), industry=body.industry.strip(),
-                             skill_store=skills)
+                             ctx=context(master))
         store.save_run(t, master, body.jd)
-        jobs.record(t)
+        skills_db.record_demand(t.run_id, t.requirements.all_terms(), settings.lexicon())
+        row = jobs.create(jd_text=body.jd, company=t.company, title=t.role_title, industry=body.industry,
+                          source="paste", status="ready", run_id=t.run_id)
+        jobs.record(row.id, t, "Analyzed")
         return t
 
     @app.get("/api/runs/{run_id}")
-    def get_run(run_id: str):
+    def get_run(run_id: str, editor: bool = False):
         t, m, d = load(run_id)
         files = sorted(p.name for p in d.iterdir() if p.suffix in (".docx", ".pdf"))
         names = {r.source_id: f"{r.title}, {r.company}" for r in m.roles}
         names |= {p.source_id: p.name for p in m.projects}
         names |= {e.source_id: e.degree for e in m.education}
         names["summary"] = "Summary"
-        return {"run": t, "files": files, "parents": names,
-                "skills": {s.source_id: {"name": s.name, "category": s.category} for s in m.skills}}
+        out = {"run": t, "files": files, "parents": names,
+               "skills": {s.source_id: {"name": s.name, "category": s.category} for s in m.skills}}
+        if editor:  # what the export page can add back
+            o = chat_outline(t, m, Editor(t, m, settings, context(m).known))
+            out |= {"not_shown": o["not_shown"], "can_add": o["skills_you_can_add"],
+                    "history": history.state(run_id)}
+        return out
 
     @app.delete("/api/runs/{run_id}")
     def delete_run(run_id: str):
         load(run_id)
         store.delete_run(run_id)
+        skills_db.forget_run(run_id)
+        while (row := jobs.for_run(run_id)) is not None:
+            jobs.delete(row.id)
+        history.forget(run_id)
         return {"deleted": run_id}
+
+    # ----- your details (for hard flags) -----
+    @app.get("/api/profile")
+    def get_profile():
+        return load_profile(settings.profile_path)
+
+    @app.put("/api/profile")
+    def put_profile(body: Profile):
+        save_profile(settings.profile_path, body)
+        return body
+
+    @app.post("/api/runs/{run_id}/placement")
+    def placement(run_id: str):
+        """Place skills again from the Skills database, for example after adding a gap to it."""
+        t, m, _ = load(run_id)
+        pipeline.place(t, m, settings, context(m))
+        matcher = Matcher.from_requirements(t.requirements, settings.lexicon(), settings.scoring.preferred_factor)
+        sel = select(m, matcher, t.placed_skills, settings.budget, settings.scoring)
+        t.skill_ids, t.skill_category_order = sel.skill_ids, sel.skill_category_order
+        store.save_run(t)
+        if (row := jobs.for_run(run_id)) is not None and row.score != (t.match.score if t.match else None):
+            jobs.record(row.id, t, "Rescored")
+        history.note(t, "Skills placed again from the Skills page")
+        return t
 
     @app.post("/api/runs/{run_id}/rewrite")
     def rewrite(run_id: str):
         t, m, _ = load(run_id)
-        pipeline.rewrite(t, m, llm(), settings, skill_store=skills)
+        pipeline.rewrite(t, m, llm(), settings, ctx=context(m))
         t.dropped_ids = []
         store.save_run(t)
+        if (row := jobs.for_run(run_id)) is not None:
+            jobs.record(row.id, t, "Rewritten")
+        history.note(t, "Rewritten by the model")
         return t
 
     @app.patch("/api/runs/{run_id}/bullets/{source_id}")
@@ -517,35 +460,50 @@ def create_app(settings: Settings | None = None,
         if idx is None:
             raise HTTPException(404, "No such bullet in this run.")
         b = t.bullets[idx]
-        if body.action == "accept":
-            store.save_run(t)
-            return b
-        if body.action == "edit" and (not body.text or not body.text.strip()):
-            raise HTTPException(400, "Edited text is empty.")
-        text = b.original_text if body.action == "revert" else body.text.strip()
-        proposal = editor.propose(run_id, [EditOperation(op="rewrite_bullet", source_id=source_id, text=text)])
-        if not proposal["valid"]:
-            raise HTTPException(400, {"message": "This edit breaks a validation rule.",
-                                      "issues": proposal["issues"], "alternative": proposal.get("alternative")})
-        tailored, _, _, _ = editor.apply(proposal["token"])
-        return next(b for b in tailored.bullets if b.source_id == source_id)
+        approved = [p.name for p in t.placed_skills if p.suggested_by != "fill"]
+        lexicon, rules = settings.lexicon(), settings.lint_rules()
+        if body.action == "revert":
+            b = b.model_copy(update={"final_text": b.original_text, "status": BulletStatus.original, "issues": []})
+        elif body.action == "edit":
+            if not body.text or not body.text.strip():
+                raise HTTPException(400, "Edited text is empty.")
+            b = recheck_edit(b, body.text, approved, lexicon, rules)
+        matcher = Matcher.from_requirements(t.requirements, lexicon, settings.scoring.preferred_factor)
+        ranked = select(m, matcher, t.placed_skills, settings.budget, settings.scoring).ranked_terms
+        apply_bold([b], pipeline.bold_candidates(ranked, m, context(m).known, lexicon), lexicon, rules)
+        fitter = settings.line_fitter(m)
+        if fitter is not None and fitter.applies(b.parent_id):
+            kind = kind_for(b.parent_id)
+            fit = fitter.measure(b.final_text, kind, b.bold_terms)
+            b.lines, b.last_line = fit.lines, fit.last_fill
+            b.issues = [i for i in b.issues if i.code not in LINE_CODES] + [
+                i.model_copy(update={"severity": Severity.warning})
+                for i in fitter.issues(b.final_text, kind, b.source_id, b.bold_terms)]
+        t.bullets[idx] = b
+        if fitter is not None:
+            t.audit_report.checks = [c for c in t.audit_report.checks if c.check != "line_fit"]
+            t.audit_report.add("line_fit", *pipeline.line_fit_check(t, fitter))
+        store.save_run(t)
+        return b
 
-    @app.post("/api/runs/{run_id}/export")
-    def do_export(run_id: str):
-        t, m, d = load(run_id)
+    def export_run(t, m, d) -> tuple[list[str], object]:
         base = export_basename(m, t)
         for old in list(d.glob("*.docx")) + list(d.glob("*.pdf")):
             old.unlink()
         t.dropped_ids = []
         res = export(t, m, settings, d, basename=base)
         store.save_run(t)
-        try:
-            jobs.get(run_id)
-            jobs.complete(t, status="exported")
-        except ValueError:
-            jobs.record(t)
-        return {"run": t, "files": sorted(p.name for p in d.iterdir() if p.suffix in (".docx", ".pdf")),
-                "pages": res.pages, "dropped": res.dropped}
+        files = sorted(p.name for p in d.iterdir() if p.suffix in (".docx", ".pdf"))
+        if (row := jobs.for_run(t.run_id)) is not None:
+            jobs.record(row.id, t, "Exported", files)
+            jobs.update(row.id, status="done", stage="")
+        return files, res
+
+    @app.post("/api/runs/{run_id}/export")
+    def do_export(run_id: str):
+        t, m, d = load(run_id)
+        files, res = export_run(t, m, d)
+        return {"run": t, "files": files, "pages": res.pages, "dropped": res.dropped}
 
     @app.get("/api/runs/{run_id}/files/{kind}")
     def download(run_id: str, kind: Literal["docx", "pdf", "json"], inline: bool = False):
@@ -576,13 +534,326 @@ def create_app(settings: Settings | None = None,
             raise HTTPException(404, str(e)) from e
         return FileResponse(img, media_type="image/png", headers={"Cache-Control": "no-store"})
 
-    @app.get("/api/runs/{run_id}/edit-map")
-    def edit_map(run_id: str):
-        tailored, _, directory = load(run_id)
-        pdfs = sorted(directory.glob("*.pdf"))
-        if not pdfs:
-            raise HTTPException(404, "Export a PDF before enabling inline editing.")
-        return pdf_edit_map(pdfs[0], tailored)
+    # ----- the export page: edits, chat, history, versions, live preview -----
+    history = History(skills_db)
+    app.state.history = history
+    draft_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+
+    def history_state(run_id: str) -> dict:
+        return history.state(run_id)
+
+    def job_for(t) -> int:
+        """The job a run belongs to, made now for a run that has none."""
+        row = jobs.for_run(t.run_id)
+        if row is None:
+            row = jobs.create(company=t.company, title=t.role_title, industry=t.industry, source="paste",
+                              status="ready", run_id=t.run_id)
+        return row.id
+
+    def commit(before, after, label: str):
+        store.save_run(after)
+        history.record(before, after, label)
+        return {"run": after, "history": history_state(after.run_id)}
+
+    def edit_label(results) -> str:
+        if len(results) == 1:
+            return results[0].summary
+        return f"{results[0].summary} and {len(results) - 1} more"
+
+    @app.post("/api/runs/{run_id}/edits")
+    def edits(run_id: str, body: EditsIn):
+        """Check ops (check_only) or apply them all. Nothing is applied if any op fails."""
+        t, m, _ = load(run_id)
+        known = context(m).known
+        if body.check_only:
+            return {"results": Editor(t, m, settings, known).check_all(body.ops)}
+        try:
+            new, results = apply_ops(t, m, settings, body.ops, known)
+        except EditRefused as e:
+            return JSONResponse(status_code=422, content={
+                "detail": str(e) or "Nothing to change.",
+                "results": [r.model_dump(mode="json") for r in e.results]})
+        return {**commit(t, new, body.label or edit_label(results)), "results": results}
+
+    @app.post("/api/runs/{run_id}/chat")
+    def chat(run_id: str, body: ChatIn):
+        t, m, _ = load(run_id)
+        known = context(m).known
+        rules = settings.lint_rules()
+        return chat_propose(body.message, t, m, lambda: Editor(t, m, settings, known), llm(),
+                            sorted(set(rules.banned_phrases + rules.buzzwords)))
+
+    @app.get("/api/runs/{run_id}/history")
+    def get_history(run_id: str):
+        t, _, _ = load(run_id)
+        snaps = jobs.versions(job_for(t))
+        return {**history_state(run_id),
+                "versions": [{"id": v.id, "label": v.label, "files": v.files, "created_at": v.created_at.isoformat(),
+                              "score": (v.data.get("match") or {}).get("score")} for v in snaps]}
+
+    def move_to(run_id: str, state) -> dict:
+        if state is None:
+            raise HTTPException(409, "Nothing to go back or forward to.")
+        state.run_id = run_id
+        store.save_run(state)
+        return {"run": state, "history": history_state(run_id)}
+
+    @app.post("/api/runs/{run_id}/undo")
+    def undo(run_id: str):
+        load(run_id)
+        return move_to(run_id, history.undo(run_id))
+
+    @app.post("/api/runs/{run_id}/redo")
+    def redo(run_id: str):
+        load(run_id)
+        return move_to(run_id, history.redo(run_id))
+
+    @app.post("/api/runs/{run_id}/history/{seq}")
+    def go_to(run_id: str, seq: int):
+        load(run_id)
+        return move_to(run_id, history.go(run_id, seq))
+
+    @app.post("/api/runs/{run_id}/snapshots")
+    def snapshot(run_id: str, body: SnapshotIn):
+        t, _, _ = load(run_id)
+        jobs.record(job_for(t), t, body.name.strip() or "Snapshot")
+        return get_history(run_id)
+
+    def version_or_404(run_id: str, vid: int):
+        t, m, d = load(run_id)
+        v = next((v for v in jobs.versions(job_for(t)) if v.id == vid), None)
+        if v is None:
+            raise HTTPException(404, "No such version of this resume.")
+        try:
+            state = TailoredResume.model_validate(v.data)
+        except ValueError as e:
+            raise HTTPException(409, "That version was saved by an older app and cannot be read.") from e
+        state.run_id = run_id
+        return t, m, d, v, state
+
+    @app.post("/api/runs/{run_id}/versions/{vid}/restore")
+    def restore_version(run_id: str, vid: int):
+        t, _, _, v, state = version_or_404(run_id, vid)
+        return commit(t, state, f"Went back to the version \u201c{v.label}\u201d")
+
+    @app.post("/api/runs/{run_id}/versions/{vid}/export")
+    def export_version(run_id: str, vid: int):
+        """Render a saved version to its own folder; the current resume is not changed."""
+        _, m, d, v, state = version_or_404(run_id, vid)
+        out = d / "versions" / str(vid)
+        shutil.rmtree(out, ignore_errors=True)
+        try:
+            res = export(state, m, settings, out, basename=export_basename(m, state))
+        except (RenderError, PdfError, FontError, TemplateError, KeyError) as e:
+            raise HTTPException(409, f"That version could not be exported: {e}") from e
+        files = sorted(p.name for p in out.iterdir() if p.suffix in (".docx", ".pdf"))
+        jobs.set_files(v.id, files)
+        return {"files": files, "pages": res.pages}
+
+    @app.get("/api/runs/{run_id}/versions/{vid}/files/{kind}")
+    def version_file(run_id: str, vid: int, kind: Literal["docx", "pdf"]):
+        _, _, d = load(run_id)
+        files = sorted((d / "versions" / str(vid)).glob(f"*.{kind}"))
+        if not files:
+            raise HTTPException(404, "Export that version first.")
+        media = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                 "pdf": "application/pdf"}[kind]
+        return FileResponse(files[0], media_type=media, filename=files[0].name)
+
+    @app.post("/api/runs/{run_id}/draft")
+    def draft(run_id: str):
+        """Render the current state the way Export would, into a draft folder, for the live preview."""
+        t, m, d = load(run_id)
+        key = hashlib.sha256(t.model_dump_json(exclude={"audit_report", "page_count", "page_fill",
+                                                        "dropped_ids", "created_at"}).encode()).hexdigest()[:16]
+        out = d / "draft"
+        stamp = out / "state.json"
+        with draft_locks[run_id]:
+            if stamp.exists():
+                saved = json.loads(stamp.read_text(encoding="utf-8"))
+                if saved.get("key") == key:
+                    return saved
+            shutil.rmtree(out, ignore_errors=True)
+            work = t.model_copy(deep=True)
+            try:
+                res = export(work, m, settings, out, basename="draft")
+            except (RenderError, PdfError, FontError, TemplateError) as e:
+                raise HTTPException(409, f"The preview could not be made: {e}") from e
+            info = {"key": key, "pdf": res.pdf is not None, "pages": res.pages, "fill": res.fill,
+                    "dropped": res.dropped, "failed": [c.check for c in work.audit_report.checks
+                                                       if not c.passed]}
+            stamp.write_text(json.dumps(info), encoding="utf-8")
+            return info
+
+    @app.get("/api/runs/{run_id}/draft/{page}.png")
+    def draft_page(run_id: str, page: int):
+        _, _, d = load(run_id)
+        pdf = d / "draft" / "draft.pdf"
+        if not pdf.exists():
+            raise HTTPException(404, "No preview yet.")
+        try:
+            img = page_image(pdf, page, d / "draft" / f"page-{page}.png")
+        except IndexError as e:
+            raise HTTPException(404, str(e)) from e
+        return FileResponse(img, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    # ----- jobs: links and batches -----
+    def worker_analyze(row):
+        if not store.has_master():
+            raise ValueError("No master resume yet. Import your .docx first.")
+        master = store.load_master()
+        t = pipeline.analyze(master, row.jd_text, app.state.llm_factory(settings), settings,
+                             company=row.company, role_title=row.title, industry=row.industry,
+                             ctx=context(master))
+        store.save_run(t, master, row.jd_text)
+        skills_db.record_demand(t.run_id, t.requirements.all_terms(), settings.lexicon())
+        return t
+
+    def worker_tailor(run_id: str):
+        t, m, d = store.load_run(run_id)
+        pipeline.rewrite(t, m, app.state.llm_factory(settings), settings, ctx=context(m))
+        store.save_run(t)
+        files, _ = export_run(t, m, d)
+        return t, files
+
+    steps = Steps(jobs=jobs, fetch=fetcher or fetch_job, analyze=worker_analyze, tailor=worker_tailor,
+                  submit=lambda job_id, action: app.state.job_queue.submit(job_id, action))
+    app.state.job_queue = JobQueue(steps.run)
+
+    def import_runs() -> None:
+        """Runs made before jobs existed get a job each, so the dashboard shows them.
+
+        Skipped while a job is still being worked on and not yet linked to its run:
+        its run may already be on disk, and importing it then would list the job twice.
+        """
+        rows = jobs.all()
+        if any(not r.run_id and r.status in ("queued", "fetching", "analyzing", "tailoring") for r in rows):
+            return
+        known = {r.run_id for r in rows if r.run_id}
+        for summary in store.list_runs():
+            if summary["run_id"] in known:
+                continue
+            try:
+                t, _, d = store.load_run(summary["run_id"])
+            except StoreError:
+                continue
+            jd = (d / "jd.txt").read_text(encoding="utf-8") if (d / "jd.txt").exists() else ""
+            row = jobs.create(jd_text=jd, company=t.company, title=t.role_title, industry=t.industry,
+                              source="paste", status="done" if summary["exported"] else "ready", run_id=t.run_id)
+            jobs.record(row.id, t, "Imported", sorted(p.name for p in d.iterdir() if p.suffix in (".docx", ".pdf")))
+
+    def job_or_404(job_id: int):
+        row = jobs.get(job_id)
+        if row is None:
+            raise HTTPException(404, "No such job.")
+        return row
+
+    @app.get("/api/jobs")
+    def list_jobs():
+        import_runs()
+        rows = [job_out(r) for r in jobs.all()]
+        active = sum(1 for r in rows if r["status"] in ("queued", "fetching", "analyzing", "tailoring"))
+        return {"jobs": rows, "active": active}
+
+    @app.post("/api/jobs")
+    def add_jobs(body: NewJobs):
+        if not store.has_master():
+            raise HTTPException(400, "No master resume yet. Import your .docx first.")
+        urls, bad = split_urls(body.urls)
+        if not urls and len(body.jd.strip()) < 40:
+            raise HTTPException(400, "Add at least one link (one per line) or paste a job description.")
+        if len(urls) > 100:
+            raise HTTPException(400, "At most 100 links at a time.")
+        batch = new_batch()
+        made = []
+        for u in urls:
+            if (why := check_url(u)) is not None:
+                bad.append(f"{u} ({why})")
+                continue
+            made.append(jobs.create(url=u, industry=body.industry, batch=batch, tailor_after=body.tailor))
+        if body.jd.strip():
+            made.append(jobs.create(jd_text=body.jd, company=body.company, title=body.role_title,
+                                    industry=body.industry, batch=batch, source="paste", tailor_after=body.tailor))
+        for row in made:
+            app.state.job_queue.submit(row.id, "analyze")
+        return {"batch": batch, "jobs": [job_out(r) for r in made], "skipped": bad}
+
+    @app.get("/api/jobs/download.zip")
+    def download_zip(ids: str = "", kind: Literal["pdf", "docx", "both"] = "pdf"):
+        wanted = {int(x) for x in re.findall(r"\d+", ids)}
+        rows = [r for r in jobs.all() if r.run_id and (not wanted or r.id in wanted)]
+        entries = []
+        exts = ("pdf", "docx") if kind == "both" else (kind,)
+        name = store.load_master().contact.name if store.has_master() else ""
+        for r in rows:
+            try:
+                d = store.find_run(r.run_id)
+            except StoreError:
+                continue
+            for ext in exts:
+                for f in sorted(d.glob(f"*.{ext}")):
+                    entries.append((zip_name(name, r.company, r.title, ext), f.read_bytes()))
+        if not entries:
+            raise HTTPException(404, "No exported resumes for those jobs yet. Tailor and export them first.")
+        data = build_zip(entries)
+        stamp = datetime.now().strftime("%Y-%m-%d")
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="resumes-{stamp}.zip"'})
+
+    @app.post("/api/jobs/tailor")
+    def tailor_jobs(body: JobIds):
+        queued = []
+        for job_id in body.ids:
+            row = jobs.get(job_id)
+            if row is None or row.status in ("queued", "fetching", "analyzing", "tailoring", "needs_paste"):
+                continue
+            jobs.update(job_id, status="queued", stage="Waiting to tailor", tailor_after=True, error="")
+            app.state.job_queue.submit(job_id, "tailor" if row.run_id else "analyze")
+            queued.append(job_id)
+        return {"queued": queued}
+
+    @app.post("/api/jobs/{job_id}/paste")
+    def paste_jd(job_id: int, body: PasteJD):
+        row = job_or_404(job_id)
+        if row.status in ("fetching", "analyzing", "tailoring"):
+            raise HTTPException(409, "That job is being worked on. Try again when it finishes.")
+        jobs.update(job_id, jd_text=body.jd, company=body.company.strip() or row.company,
+                    title=body.role_title.strip() or row.title, source=row.source if row.url else "paste",
+                    status="queued", stage="Waiting", error="")
+        app.state.job_queue.submit(job_id, "analyze")
+        return job_out(jobs.get(job_id))
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry_job(job_id: int):
+        row = job_or_404(job_id)
+        if row.status not in ("error", "needs_paste"):
+            raise HTTPException(409, "Only jobs that failed or need pasting can be retried.")
+        action = "tailor" if row.run_id and row.tailor_after else "analyze"
+        jobs.update(job_id, status="queued", stage="Waiting", error="")
+        app.state.job_queue.submit(job_id, action)
+        return job_out(jobs.get(job_id))
+
+    @app.get("/api/jobs/{job_id}/versions")
+    def job_versions(job_id: int):
+        job_or_404(job_id)
+        return [{"id": v.id, "label": v.label, "run_id": v.run_id, "files": v.files,
+                 "created_at": v.created_at.isoformat(),
+                 "score": (v.data.get("match") or {}).get("score")} for v in jobs.versions(job_id)]
+
+    @app.delete("/api/jobs/{job_id}")
+    def delete_job(job_id: int, with_run: bool = True):
+        row = job_or_404(job_id)
+        if row.status in ("fetching", "analyzing", "tailoring"):
+            raise HTTPException(409, "That job is being worked on. Delete it when it finishes.")
+        jobs.delete(job_id)
+        if with_run and row.run_id:
+            try:
+                store.delete_run(row.run_id)
+                skills_db.forget_run(row.run_id)
+                history.forget(row.run_id)
+            except StoreError:
+                pass
+        return {"deleted": job_id}
 
     # ----- UI -----
     ui_dir = ROOT / "ui"

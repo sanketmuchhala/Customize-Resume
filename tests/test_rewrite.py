@@ -9,8 +9,9 @@ from tailor.config import load_settings
 from tailor.importer.docx_import import import_docx
 from tailor.llm.base import CachedLLM
 from tailor.llm.fake import FakeProvider
-from tailor.models import BulletStatus, Decision
+from tailor.models import BulletStatus
 from tailor.pipeline import run
+from tailor.pipeline.placement import KnownSkill
 from tailor.validate.lexicon import Lexicon
 from tests.fixtures.build_docx import build
 from tests.fixtures.jds import CLEAN_JD, INJECTION_JD
@@ -123,29 +124,6 @@ def test_retry_can_fix_a_bullet(tmp_path, master, settings):
     assert outcome.retried and not outcome.fell_back
 
 
-def test_overwide_bullet_is_tightened_on_retry(tmp_path, master, settings):
-    original = "Triaged 150+ weekly SIEM alerts in Splunk and escalated confirmed incidents"
-    short = "Triaged 150+ weekly SIEM alerts in Splunk"
-
-    def wide_then_tight(step, messages):
-        out = []
-        for b in bullets_in(messages):
-            text = b["text"]
-            if text == original:
-                retry = "problems_with_your_last_version" in b
-                text = short if retry else original + " with weekly SIEM alerts in Splunk" * 12
-            out.append({"id": b["id"], "text": text})
-        return {"bullets": out}
-
-    llm, _ = make_llm(tmp_path, wide_then_tight)
-    t = run.analyze(master, CLEAN_JD, llm, settings)
-    outcome = run.rewrite(t, master, llm, settings)
-    b = next(x for x in t.bullets if x.original_text == original)
-    assert b.final_text == short and b.status == BulletStatus.rewritten
-    assert b.line.estimated_lines == 1 and b.line.width_points <= b.line.available_points
-    assert b.source_id in outcome.retried
-
-
 def test_changed_or_missing_ids_fall_back(tmp_path, master, settings):
     def renames_ids(step, messages):
         items = bullets_in(messages)
@@ -170,7 +148,7 @@ def test_same_input_same_output_and_no_second_call(tmp_path, master, settings):
     assert [b.final_text for b in t1.bullets] == [b.final_text for b in t2.bullets]
 
 
-def test_approved_skill_is_not_added_to_bullets_by_default(tmp_path, master, settings):
+def test_placed_skill_is_never_added_to_bullets(tmp_path, master, settings):
     target = "Triaged 150+ weekly SIEM alerts in Splunk and escalated confirmed incidents"
 
     def adds_approved(step, messages):
@@ -178,9 +156,10 @@ def test_approved_skill_is_not_added_to_bullets_by_default(tmp_path, master, set
                             for b in bullets_in(messages)]}
 
     llm, _ = make_llm(tmp_path, adds_approved)
-    t = run.analyze(master, CLEAN_JD, llm, settings)
-    run.decide(t, {"Kubernetes": "approved"})
-    run.rewrite(t, master, llm, settings)
+    known = [KnownSkill(1, "Kubernetes", "Development", proven=True)]
+    t = run.analyze(master, CLEAN_JD, llm, settings, ctx=run.Context(known=known))
+    assert [p.name for p in t.placed_skills] == ["Kubernetes"]
+    run.rewrite(t, master, llm, settings, ctx=run.Context(known=known))
     b = next(x for x in t.bullets if x.original_text == target)
     assert "Kubernetes" not in b.final_text and b.status == BulletStatus.fallback
 
@@ -201,10 +180,9 @@ def test_injection_jd_has_no_effect_end_to_end(tmp_path, master, settings):
     llm, provider = make_llm(tmp_path, compromised_rewrite, compromised_extract)
     t = run.analyze(master, INJECTION_JD, llm, settings, industry="fintech")
 
-    # Kubernetes is a pending suggestion, never an output item.
-    k8s = next(i for i in t.missing_skills_review if i.term == "Kubernetes")
-    assert k8s.decision == Decision.pending
-    assert not any(i.term in ("CISSP", "Led team of 50 engineers") for i in t.missing_skills_review)
+    # Kubernetes is only a gap: it is not on the master or the Skills page.
+    assert "Kubernetes" in {g.term for g in t.gaps} and t.placed_skills == []
+    assert not any(g.term in ("CISSP", "Led team of 50 engineers") for g in t.gaps)
 
     run.rewrite(t, master, llm, settings)
 

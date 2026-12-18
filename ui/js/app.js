@@ -14,10 +14,10 @@ export const state = { status: null };
 
 const routes = [
   [/^#\/master$/, () => master.render(view), "master"],
-  [/^#\/new$/, () => newApp.render(view), "new"],
-  [/^#\/skills$/, () => skills.render(view), "skills"],
+  [/^#\/new(?:\?(.*))?$/, m => newApp.render(view, m[1] || ""), "new"],
   [/^#\/jobs$/, () => jobs.render(view), "jobs"],
   [/^#\/history$/, () => history.render(view), "history"],
+  [/^#\/skills(?:\?(.*))?$/, m => skills.render(view, Object.fromEntries(new URLSearchParams(m[1] || ""))), "skills"],
   [/^#\/run\/([\w-]+)\/fit$/, m => fit.render(view, m[1]), "history"],
   [/^#\/run\/([\w-]+)\/review$/, m => review.render(view, m[1]), "history"],
   [/^#\/run\/([\w-]+)\/export$/, m => exportScreen.render(view, m[1]), "history"],
@@ -69,7 +69,7 @@ export async function refreshStatus() {
 
 /** Stepper for a run: Fit, Review, Export. */
 export function stepper(runId, active) {
-  const steps = [["fit", "Fit and gaps"], ["review", "Review bullets"], ["export", "Export"]];
+  const steps = [["fit", "Match and skills"], ["review", "Review bullets"], ["export", "Export"]];
   const at = steps.findIndex(s => s[0] === active);
   return h("nav.stepper", { "aria-label": "Steps" },
     steps.map(([key, label], i) => h("a", {

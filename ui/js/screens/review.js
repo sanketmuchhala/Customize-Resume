@@ -20,7 +20,7 @@ export async function render(view, runId) {
 
   if (!rewritten) {
     mount(view, stepper(runId, "review"), pageHead("Review bullets"),
-      emptyState("Not rewritten yet", "Review the match and gaps, then run the rewrite.",
+      emptyState("Not rewritten yet", "Decide on the missing skills first, then run the rewrite.",
         h("a.btn.primary", { href: `#/run/${runId}/fit` }, "Go to fit")));
     return;
   }
@@ -117,11 +117,7 @@ export async function render(view, runId) {
           h("div.text", b.original_text)),
         h("div",
           h("div.side-label", "Tailored", h("span.pill", { class: cls }, label),
-            b.line && h("span.pill", {
-              class: (b.line.actual_lines ?? b.line.estimated_lines) === 1 ? "ok" : "warn",
-              title: `${Math.round(b.line.utilization * 100)}% of the measured line capacity`,
-            }, `${b.line.actual_lines ?? b.line.estimated_lines} line · ${b.line.width_points}/${b.line.available_points} pt`),
-            seen.has(b.source_id) && h("span.pill.ok", "Reviewed")),
+            seen.has(b.source_id) && h("span.pill.ok", "Reviewed"), lineMeter(b)),
           right,
           b.issues.length > 0 && h("div.issues", b.issues.map(i =>
             h("div.issue", h("span", { "aria-hidden": "true" }, "!"), h("span", i.message)))),
@@ -164,8 +160,7 @@ export async function render(view, runId) {
   const warnings = run.bullets.filter(b => b.issues.length).length;
   const failed = run.audit_report.checks.filter(c => !c.passed);
 
-  const acceptAll = h("button.ghost.small", { type: "button", onclick: async () => {
-    await api(`/api/jobs/${runId}/reviewed`, { method: "POST" });
+  const acceptAll = h("button.ghost.small", { type: "button", onclick: () => {
     for (const b of run.bullets) seen.add(b.source_id);
     localStorage.setItem(seenKey, JSON.stringify([...seen]));
     updateProgress();
@@ -199,4 +194,21 @@ export async function render(view, runId) {
         h("a.btn.primary", { href: `#/run/${runId}/export` }, "Continue to export"))));
   updateProgress();
   applyFilter();
+}
+
+// Measured with the resume's own font: "1 line, 92%" or "2 lines, last line 64%".
+// Each segment of the meter is one line; the last one is filled to its measured width.
+const MIN_LAST = 0.4;
+function lineMeter(b) {
+  if (b.lines == null) return null;
+  const last = b.last_line ?? 0;
+  const ok = b.lines === 1 || (b.lines === 2 && last >= MIN_LAST);
+  const pct = Math.round(last * 100);
+  const text = b.lines === 1 ? `1 line, ${pct}%` : `${b.lines} lines, last line ${pct}%`;
+  const segs = [];
+  for (let i = 0; i < b.lines; i++)
+    segs.push(h("span.lm-seg", h("span", { style: { width: `${i === b.lines - 1 ? pct : 100}%` } })));
+  return h("span.line-meter", { class: ok ? "" : "bad", title: ok ? "Fits the line rule"
+    : b.lines > 2 ? "Too long: bullets must be 1 or 2 lines" : "Short last line: it must cover at least 40% of the width" },
+    h("span.lm-bar", { "aria-hidden": "true" }, segs), text);
 }

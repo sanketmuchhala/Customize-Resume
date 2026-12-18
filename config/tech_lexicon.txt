@@ -64,6 +64,7 @@ Oracle
 SQL Server = MSSQL
 AWS = Amazon Web Services
 Azure = Microsoft Azure
+Microsoft Entra ID = Entra ID | Azure AD | Azure Active Directory | AAD
 GCP = Google Cloud | Google Cloud Platform
 Docker
 Kubernetes = K8s

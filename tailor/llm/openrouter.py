@@ -20,7 +20,9 @@ class OpenAICompatibleProvider:
         self.temperature = temperature
         self.seed = seed
         # A generic app name only; nothing about the user goes in headers.
-        self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout,
+        # max_retries=0: the loop in complete() owns retries, so one call cannot quietly
+        # multiply the timeout (the client's own retries made single calls take ~9 minutes).
+        self.client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0,
                              default_headers={"X-Title": "Resume Tailor"})
         self._json_mode = True  # turned off if the model rejects response_format
 
@@ -37,11 +39,16 @@ class OpenAICompatibleProvider:
                 resp = self.client.chat.completions.create(**kwargs)
                 content = resp.choices[0].message.content if resp.choices else None
                 if not content:
+                    if attempt < 1:  # free models sometimes return nothing; ask once more
+                        continue
                     raise LLMError(f"{step}: empty reply from {self.model}")
                 return content
             except APIStatusError as e:
                 if e.status_code == 400 and self._json_mode:
                     self._json_mode = False  # model does not support JSON mode; ask in the prompt only
+                    continue
+                if e.status_code >= 500 and attempt < 2:  # provider hiccup; the client no longer retries
+                    time.sleep(2 + attempt * 3)
                     continue
                 if e.status_code == 429 and attempt < 3:
                     time.sleep(2 ** attempt * 3)  # free models are rate-limited

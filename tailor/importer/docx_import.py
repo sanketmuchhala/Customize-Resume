@@ -351,10 +351,7 @@ def import_docx(path: str | Path, lexicon: Lexicon, lint_rules: LintRules | None
             else:
                 close_group()
                 left, right = split_left_right(raw)
-                # A second header line is the company line only while the role has no
-                # bullets yet. After bullets, a header always starts a new role: one-line
-                # headers ("Company | Title | Dates") must not merge into the role above.
-                if roles and not roles[-1].company and not roles[-1].bullets:
+                if roles and not roles[-1].company:
                     roles[-1].company = left
                     roles[-1].location = right
                     ref("role_company", len(roles) - 1)
@@ -365,10 +362,7 @@ def import_docx(path: str | Path, lexicon: Lexicon, lint_rules: LintRules | None
                     book.add("role_title", Sample(p, _roles_for(p, left, right)))
 
         elif section == "education":
-            # A bold "Label: text" line (e.g. "Relevant Coursework: ...") after an entry's two
-            # header lines is a detail of that entry, not the start of a new one.
-            labelled = bool(education and education[-1].institution and _label_split(p)[1] and _label_split(p)[2])
-            if listed or labelled:
+            if listed:
                 if education:
                     e = education[-1]
                     b = _bullet(p, ids.make(f"{e.source_id or 'edu'}.d{len(e.details) + 1}"))

@@ -172,3 +172,129 @@ def report(result: GoldenResult) -> str:
                      + (f", around {p.box}" if p.box else "") + (f"  -> {p.image}" if p.image else ""))
     lines.append("PASS" if result.passed else "FAIL")
     return "\n".join(lines)
+
+
+# ---------- before/after: the left-alignment change and nothing else ----------
+
+
+@dataclass
+class AlignPage:
+    page: int
+    ratio: float  # share of pixels that differ between before and after
+    unexplained_rows: int  # differing pixel rows that are not on a moved line
+    image: Path | None = None  # before | after | differences
+
+
+@dataclass
+class AlignResult:
+    before_pdf: Path
+    after_pdf: Path
+    moved: list[str]  # text of every paragraph that went from centered to left
+    before_pages: int
+    after_pages: int
+    text_match: bool
+    pages: list[AlignPage] = field(default_factory=list)
+
+    @property
+    def passed(self) -> bool:
+        return (self.before_pages == self.after_pages and self.text_match
+                and all(p.unexplained_rows == 0 for p in self.pages))
+
+
+def _line_bands(pdf: Path, texts: list[str], dpi: int) -> dict[int, list[tuple[int, int]]]:
+    """Pixel-row bands (per page, 1-based) of lines whose text is one of texts."""
+    import pypdfium2 as pdfium
+
+    wanted = {_squash(t) for t in texts if t.strip()}
+    bands: dict[int, list[tuple[int, int]]] = {}
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        for k, page in enumerate(doc, 1):
+            height = page.get_height()
+            tp = page.get_textpage()
+            # Group characters into lines by vertical centre; descenders (p, g, y) move a
+            # character's bottom edge but barely move its centre.
+            chars_all: list[tuple[float, float, str]] = []
+            for i in range(tp.count_chars()):
+                ch = tp.get_text_range(i, 1)
+                if not ch.strip():
+                    continue
+                _, bottom, _, top = tp.get_charbox(i)
+                chars_all.append((bottom, top, ch))
+            tp.close()
+            rows: list[list[tuple[float, float, str]]] = []
+            for c in chars_all:  # text order, so a line's characters come together
+                mid = (c[0] + c[1]) / 2
+                if rows and abs((rows[-1][0][0] + rows[-1][0][1]) / 2 - mid) <= 4:
+                    rows[-1].append(c)
+                else:
+                    rows.append([c])
+            for chars in rows:
+                if _squash("".join(c[2] for c in chars)) in wanted:
+                    top = max(c[1] for c in chars)
+                    bottom = min(c[0] for c in chars)
+                    scale = dpi / 72
+                    bands.setdefault(k, []).append((int((height - top) * scale) - 4,
+                                                    int((height - bottom) * scale) + 4))
+    finally:
+        doc.close()
+    return bands
+
+
+def run_before_after(master_docx: Path, out_dir: Path, soffice: str,
+                     pdftoppm: str | None = None) -> AlignResult:
+    """Render the master with and without the left-alignment change and compare.
+
+    Passes when both have the same pages and text, and every differing pixel row
+    lies on a line that was moved from centered to left.
+    """
+    from docx import Document
+    from PIL import Image, ImageChops
+
+    from tailor.template.normalize import normalize_docx
+
+    pdftoppm = pdftoppm or find_pdftoppm()
+    if not pdftoppm:
+        raise GoldenError("pdftoppm was not found. Install Poppler.")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    before_docx, after_docx = out_dir / "before.docx", out_dir / "after.docx"
+    normalize_docx(Path(master_docx), before_docx, left_align=False)
+    report_ = normalize_docx(Path(master_docx), after_docx, left_align=True)
+    paras = Document(str(after_docx)).paragraphs
+    moved = [paras[i].text for i in report_.left_aligned]
+    before_pdf, after_pdf = docx_to_pdf_many([before_docx, after_docx], soffice)
+    b_png = rasterize(before_pdf, out_dir / "before", pdftoppm)
+    a_png = rasterize(after_pdf, out_dir / "after", pdftoppm)
+    bands_b = _line_bands(before_pdf, moved, DPI)
+    bands_a = _line_bands(after_pdf, moved, DPI)
+    result = AlignResult(
+        before_pdf=before_pdf, after_pdf=after_pdf, moved=moved,
+        before_pages=len(b_png), after_pages=len(a_png),
+        text_match=_squash("".join(pdf_text(before_pdf))) == _squash("".join(pdf_text(after_pdf))),
+    )
+    for k, (b, a) in enumerate(zip(b_png, a_png), 1):
+        side = out_dir / f"before-after-{k}.png"
+        ratio, _ = compare_images(b, a, side)
+        mask = ImageChops.difference(Image.open(b).convert("L"), Image.open(a).convert("L")) \
+            .point(lambda v: 255 if v > PIXEL_TOLERANCE else 0)
+        w, h = mask.size
+        allowed = bands_b.get(k, []) + bands_a.get(k, [])
+        rows = mask.resize((1, h), Image.Resampling.BOX).point(lambda v: 255 if v > 0 else 0)
+        diff_rows = [y for y in range(h) if rows.getpixel((0, y))]
+        unexplained = [y for y in diff_rows if not any(lo <= y <= hi for lo, hi in allowed)]
+        result.pages.append(AlignPage(page=k, ratio=ratio, unexplained_rows=len(unexplained), image=side))
+    return result
+
+
+def align_report(result: AlignResult) -> str:
+    lines = [f"Moved from centered to left ({len(result.moved)}): " + ", ".join(result.moved),
+             f"Pages: before {result.before_pages}, after {result.after_pages}",
+             f"Text: {'same' if result.text_match else 'DIFFERENT'}"]
+    for p in result.pages:
+        lines.append(f"Page {p.page}: {p.ratio:.4%} of pixels differ; "
+                     + ("all on moved lines" if not p.unexplained_rows else
+                        f"{p.unexplained_rows} differing pixel rows are NOT on a moved line")
+                     + (f"  -> {p.image}" if p.image else ""))
+    lines.append("PASS" if result.passed else "FAIL")
+    return "\n".join(lines)

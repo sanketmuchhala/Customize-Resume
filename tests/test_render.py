@@ -1,4 +1,4 @@
-"""Rendering, clean export, and fitting to one page."""
+"""Rendering, clean export, and fitting to two pages."""
 
 import json
 
@@ -17,7 +17,7 @@ from tailor.models import AuditReport
 from tailor.pipeline import run
 from tailor.render.clean import audit_docx, clean_docx
 from tailor.render.docx_render import RenderError, render_docx
-from tailor.render.fit import drop_sequence, export
+from tailor.render.fit import export
 from tailor.render.pdf import read_pdf_metadata
 from tailor.validate.lexicon import Lexicon
 from tests.fixtures.build_docx import FakeRole, build, default_resume
@@ -59,8 +59,9 @@ def test_render_writes_every_section_in_master_order(tmp_path, setup):
     master, _, t = setup
     out = render_docx(t, master, tmp_path / "out.docx")
     texts = [p.text for p in paragraphs(out)]
-    headings = [x for x in texts if x in ("Education", "Skills", "Professional Experience", "Certifications", "Projects")]
-    assert headings == ["Education", "Skills", "Professional Experience", "Certifications", "Projects"]
+    expected = ["Education", "Skills", "Professional Experience", "Certifications", "Projects"]
+    headings = [x for x in texts if x in expected]
+    assert headings == expected
     assert "Security Analyst\tJune 2023 - Present" in texts
     assert "Northwind Labs\tColumbus, Ohio" in texts
     assert any(x.startswith("Security:") for x in texts)
@@ -87,7 +88,7 @@ def test_render_copies_original_paragraphs(tmp_path, setup):
     bullet = next(p for p in doc.paragraphs if p.text.startswith("Triaged"))
     assert _ppr(bullet) == _ppr(original["Triaged 150+ weekly "])  # same style, numbering, spacing
     for r in bullet.runs:
-        assert r.font.name == "Carlito" and r.font.size.pt == 10
+        assert r.font.name == "Calibri" and r.font.size.pt == 10
     bold = [r.text for r in bullet.runs if r.bold]
     assert bold and all(x in ("Splunk", "SIEM") for x in bold)
     title = next(p for p in doc.paragraphs if p.text.startswith("Security Analyst"))
@@ -157,24 +158,6 @@ def test_clean_export_strips_metadata_and_editing_marks(tmp_path, setup):
 
 
 @pytest.mark.libreoffice
-def test_project_bullets_trim_before_role_content(setup):
-    master, settings, t = setup
-    sequence = drop_sequence(t, master, settings)
-    project_bullets = {b.source_id for p in master.projects for b in p.bullets}
-    assert sequence and any(source_id in project_bullets for source_id in sequence[0])
-
-
-def test_named_role_minimum_is_enforced(tmp_path, setup):
-    master, settings, t = setup
-    master.roles[0].title = "Network Analyst"
-    master.roles[0].company = "Way to Web"
-    res = export(t, master, settings, tmp_path / "run")
-    assert res.pages == 1
-    checks = {c.check: c for c in t.audit_report.checks}
-    assert not checks["role_bullet_counts"].passed
-    assert "Network Analyst: 3 (5 to 5)" in checks["role_bullet_counts"].detail
-
-
 def test_export_makes_matching_pdf_with_clean_metadata(tmp_path, setup):
     master, settings, t = setup
     res = export(t, master, settings, tmp_path / "run")
@@ -182,23 +165,13 @@ def test_export_makes_matching_pdf_with_clean_metadata(tmp_path, setup):
     meta = read_pdf_metadata(res.pdf)
     assert meta.get("/Title") == "Alex Rivera Resume"
     assert not meta.get("/Author") and not meta.get("/Producer") and "XMP" not in meta
-    assert t.audit_report.passed, [(c.check, c.detail) for c in t.audit_report.checks if not c.passed]
+    failed = [(c.check, c.detail) for c in t.audit_report.checks if not c.passed]
+    # One page of content: nothing more to add, so only the page-fill minimum fails.
+    assert [f[0] for f in failed] == ["page_fill"], failed
 
 
 @pytest.mark.libreoffice
-def test_two_line_bullet_is_rejected_by_pdf_audit(tmp_path, setup):
-    master, settings, t = setup
-    bullet = t.bullets[0]
-    bullet.final_text += " with weekly SIEM alerts in Splunk" * 2
-    res = export(t, master, settings, tmp_path / "run")
-    assert res.pages == 1
-    checks = {c.check: c for c in t.audit_report.checks}
-    assert not checks["one_line_bullets"].passed
-    assert bullet.line.actual_lines == 2
-
-
-@pytest.mark.libreoffice
-def test_long_resume_is_trimmed_to_one_page_without_touching_layout(tmp_path, lexicon):
+def test_long_resume_is_trimmed_to_two_pages_without_touching_layout(tmp_path, lexicon):
     fake = default_resume()
     for n in range(3):
         fake.roles.append(FakeRole(
@@ -216,17 +189,16 @@ def test_long_resume_is_trimmed_to_one_page_without_touching_layout(tmp_path, le
     res = export(t, master, settings, tmp_path / "run")
 
     print(f"renders={res.renders} dropped={len(res.dropped)}")
-    assert res.pages == 1
+    assert res.pages <= 2
     assert res.dropped, "the long resume should have needed trimming"
     assert res.renders > 1
     assert t.layout == layout_before == master.layout
     checks = {c.check: c for c in t.audit_report.checks}
     assert checks["layout_locked"].passed and checks["page_count"].passed
-    assert checks["role_bullet_counts"].passed
-    # Floors: every role keeps at least min_bullets_per_role bullets.
-    for role in master.roles:
+    # Floors: every role keeps at least its budgeted minimum.
+    for i, role in enumerate(master.roles):
         kept = [b for b in t.bullets if b.parent_id == role.source_id and b.source_id not in t.dropped_ids]
-        assert len(kept) >= min(settings.min_bullets_per_role, len(role.bullets))
+        assert len(kept) >= settings.budget.for_role(i, len(role.bullets)).min
     # What was dropped scored no higher than anything kept in the same role.
     for role in master.roles:
         items = [b for b in t.bullets if b.parent_id == role.source_id]

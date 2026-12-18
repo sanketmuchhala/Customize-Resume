@@ -1,0 +1,31 @@
+Systems Administrator I
+Brightwater County Schools (fictional sample) - Columbus, OH (On-site)
+
+About the role
+Brightwater's IT team supports 9 schools, 3,200 staff devices and the district's core servers. As a Systems Administrator you will keep Windows servers, Active Directory and Microsoft 365 healthy, patched and backed up, and be the escalation point for the service desk.
+
+What you will do
+- Administer Windows Server 2019/2022, Active Directory, Group Policy, DNS and DHCP.
+- Manage user accounts, groups and licenses in Microsoft 365 and Microsoft Entra ID.
+- Deploy and patch endpoints with Microsoft Intune and WSUS; track compliance and fix failed updates.
+- Maintain VMware vSphere hosts and virtual machines; monitor capacity and performance.
+- Run and test backups (Veeam) and document restore procedures.
+- Write PowerShell scripts to automate account provisioning, reporting and routine maintenance.
+- Configure and troubleshoot switches, VLANs, Wi-Fi and firewall rules with the network team.
+- Resolve escalated tickets in ServiceNow and keep the knowledge base current.
+- Follow change management (ITIL) and keep system documentation up to date.
+
+What you bring
+- 1-3 years of experience in systems administration, IT support or a similar role.
+- Hands-on experience with Windows Server, Active Directory and Group Policy.
+- Working knowledge of TCP/IP, DNS, DHCP and VLANs.
+- Scripting in PowerShell (Bash or Python is a plus).
+- Clear written communication and a habit of documenting what you change.
+- Associate degree or bachelor's degree in IT or a related field, or equivalent experience.
+
+Nice to have
+- CompTIA Server+, Network+ or Security+; Microsoft 365 Certified: Modern Desktop Administrator.
+- Experience with Linux servers (Ubuntu, RHEL).
+- Experience with Jamf or Google Workspace for Education.
+
+Work setup: on-site in Columbus, OH. Occasional evening work for maintenance windows. A background check is required.

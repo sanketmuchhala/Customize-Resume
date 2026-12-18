@@ -1,71 +1,108 @@
 # Main settings. Paths are relative to the repo root.
 
 [paths]
-master_docx = "data/master/Sanket_Muchhala_Resume.docx"
+master_docx = "data/master/Resume_Modi.docx"
 master_json = "data/master/master_resume.json"
 runs_dir = "data/runs"
 cache_dir = "data/cache"
-database = "data/tailor.db"
+# The SQLite database (skills, JD demand, jobs, versions) lives in the folder above
+# master_json, i.e. data/tailor.db. Set db = "..." here only to move it.
 
 [llm]
 provider = "openrouter"
 base_url = "https://openrouter.ai/api/v1"
 # Confirmed with `tailor check-llm`. Any OpenRouter model id works here.
-model = "nvidia/nemotron-3-ultra-550b-a55b:free"
+model = "nvidia/nemotron-3.5-super-vl:free"
 temperature = 0
 seed = 7
 timeout_seconds = 90
 
 [render]
-# The exported PDF must contain exactly this many pages.
-max_pages = 1
 # Leave empty to autodetect LibreOffice.
 soffice_path = ""
-# Default floor when no named role policy matches.
-min_bullets_per_role = 2
-# Shorten the summary to about this many characters (roughly 4 lines) by keeping
-# the first sentence and the sentences that best match the job. 0 keeps it whole.
-summary_max_chars = 450
 
-# Named policies match case-insensitive substrings of the imported title and company.
-[[render.role_policies]]
-title = "Network Analyst"
-company = "Way to Web"
-min_bullets = 5
-max_bullets = 5
+[budget]
+# Page length, measured from the rendered PDF. Space is filled with the most
+# relevant content you have, never by changing fonts, margins or spacing.
+max_pages = 2
+# 1.5 means page 2 must be at least half full.
+min_pages = 1.5
 
-[[render.role_policies]]
-title = "Python Developer"
-company = "Way to Web"
-min_bullets = 0
-max_bullets = 4
+# Bullets per role. A rule with title and/or company (case-insensitive parts of
+# the role's title and company) applies to that role wherever it is; rules
+# without either apply by position, newest role first (as in the master).
+# Example: { title = "Network Analyst", company = "Way to Web", min = 5, max = 5 }
+# min: never fewer, even when trimming. max: never more.
+# Bullets between min and max are used only to fill space, and only when the
+# bullet scores at least fill_relevance times the role's best bullet.
+roles = [
+    { min = 5, max = 5 },  # most recent role: exactly 5, the strongest
+    { min = 4, max = 4 },  # second role: up to 4
+    { min = 3, max = 4 },  # third role: 3, a 4th only to fill space
+]
+# Roles past the list above.
+default_role = { min = 2, max = 4 }
+fill_relevance = 0.5
+# Proven skills from the Skills page that this JD does not ask for. They go on
+# the skills lines only when the page is under min_pages without them, and they
+# are the first thing removed when space runs out.
+fill_skills = 6
 
-[[render.role_policies]]
-title = "IT Support Intern"
-company = "Matangi Printing Press"
-min_bullets = 3
-max_bullets = 4
+[scoring]
+# Job match score, 0 to 100. See tailor/pipeline/score.py.
+# A JD term your resume shows earns shown_floor + (1 - shown_floor) x its strength,
+# so being shown at all matters most and how well it is proven refines it.
+shown_floor = 0.6
+# A preferred ("nice to have") term counts this much of a required one.
+preferred_factor = 0.6
+# Recency: a skill last used half_life_years ago counts half, never below recency_floor.
+# Evidence with no date (projects, labs) counts as `undated`.
+half_life_years = 6.0
+recency_floor = 0.5
+undated = 0.85
+# Terms many of your saved JDs ask for rank higher among strengths, gaps and filler.
+demand_boost = 0.25
+# Internship months count this much toward your years of experience.
+intern_weight = 0.5
 
-[scoring.job]
-required = 0.30
-preferred = 0.10
-evidence = 0.12
-recency = 0.08
-experience = 0.10
-education = 0.05
-certifications = 0.05
-domain = 0.05
-tools = 0.15
+# Parts of the score. A part the JD says nothing about (no years, no degree) is
+# left out and the others re-weighted.
+[scoring.weights]
+required = 0.50
+preferred = 0.15
+experience = 0.20
+education = 0.15
 
-[scoring.skill]
-recency = 0.30
-proficiency = 0.25
-evidence = 0.30
-demand = 0.15
+# How much a skill counts, by your proficiency ("" = not set) and its best evidence.
+[scoring.proficiency]
+strong = 1.0
+working = 0.9
+learning = 0.65
+"" = 0.9
 
-[queue]
-enabled = true
+[scoring.evidence]
+job = 1.0
+project = 0.9
+lab = 0.9
+cert = 0.85
+coursework = 0.75
+skills_line = 0.7
+
+# Verdict by score. A failed hard flag (clearance, citizenship, work setup,
+# years, degree) makes it "Long shot" whatever the score.
+[scoring.verdicts]
+"Strong match" = 75
+"Good match" = 60
+"Stretch" = 45
+"Long shot" = 0
 
 [export]
 # Written into the PDF and docx title. "{name}" is replaced with your name.
 title = "{name} Resume"
+
+[lines]
+# Bullet line length, measured with your resume's own font files and widths.
+# Every bullet is 1 line or 2 lines, never more.
+max_lines = 2
+# The last line of a 2-line bullet must cover at least this share of the width.
+min_last_line = 0.40

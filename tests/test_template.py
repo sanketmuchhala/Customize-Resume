@@ -2,7 +2,6 @@
 
 import pytest
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
@@ -63,22 +62,6 @@ def test_normalize_fixes_stray_skill_text(tmp_path):
     assert report.text_fixes
 
 
-def test_normalize_left_aligns_body_without_touching_other_formatting(tmp_path):
-    src = build(tmp_path / "in.docx")
-    before = Document(str(src))
-    report = normalize_docx(src, tmp_path / "out.docx")
-    after = Document(str(tmp_path / "out.docx"))
-    assert report.left_aligned
-    assert all(p.alignment in (None, WD_ALIGN_PARAGRAPH.LEFT) for p in after.paragraphs)
-    for old, new in zip(before.paragraphs, after.paragraphs):
-        assert old.text == new.text
-        assert old.paragraph_format.space_before == new.paragraph_format.space_before
-        assert old.paragraph_format.space_after == new.paragraph_format.space_after
-        assert [(r.font.name, r.font.size, r.bold, r.italic) for r in old.runs] == [
-            (r.font.name, r.font.size, r.bold, r.italic) for r in new.runs]
-    assert before.sections[0].header.paragraphs[0].alignment == after.sections[0].header.paragraphs[0].alignment
-
-
 def test_untailored_render_reproduces_the_master(tmp_path, lexicon):
     src = build(tmp_path / "master.docx")
     tp = ensure_template(src, tmp_path / "tpl")
@@ -119,7 +102,7 @@ def test_spans_follow_edited_text():
 
 def test_docx_fonts_lists_text_and_bullet_fonts(tmp_path):
     src = build(tmp_path / "master.docx")
-    assert "Carlito" in docx_fonts(src)
+    assert "Calibri" in docx_fonts(src)
 
 
 @pytest.mark.libreoffice
