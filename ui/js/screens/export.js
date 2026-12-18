@@ -201,6 +201,13 @@ export async function render(view, runId) {
     const grow = () => { box.style.height = "auto"; box.style.height = `${box.scrollHeight + 2}px`; };
     requestAnimationFrame(grow);
     box.addEventListener("input", grow);
+    // The text rewraps when the box's width changes (layout settles, window resized,
+    // tab shown again), so grow again then; only on width, to avoid a resize loop.
+    let lastWidth = 0;
+    new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width);
+      if (w && w !== lastWidth) { lastWidth = w; grow(); }
+    }).observe(box);
     let busy = false, refused = "";
     async function commit() {
       const text = box.value.replace(/\s+/g, " ").trim();

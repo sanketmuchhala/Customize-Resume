@@ -45,3 +45,13 @@ For Harshil's resume, `feature/v2-harshil` is clearly better: it keeps all conte
 - `render.role_policies`: role bullet limits matched by title and company, set in config.
 - `tools/browser_review.py`: automated screenshots of every screen, plus page-error and overflow checks.
 - The later main fixes: body headers, inline links and mixed bold rendered as written; inline editing and version recovery polish.
+
+## What was combined (2026-12-18)
+
+This branch is the base. From main it now has:
+
+- Main's body-header and verbatim-line rendering fix (`00b253f`, cherry-picked with Sanket as author). It covers resumes with the name and contact line in the body, plus separators, links and mixed bold kept as written. Without it a resume laid out like Sanket's lost its name and contact line.
+- Role bullet limits matched by title and company (main's `render.role_policies`), as optional `title` / `company` keys on `[budget] roles`. Position still works.
+- The browser review (`tools/browser_review.py`), adapted to this app. On its first run it found two mobile bugs, now fixed: the Export page never collapsed to one column, and line edit boxes cut off wrapped text.
+
+Not brought over: main's one-line bullet rule, summary trimming and pinned lines. These matter mostly for a one-page resume with a summary paragraph. For one page here, set `[budget] max_pages = 1` and lower `min_pages`.

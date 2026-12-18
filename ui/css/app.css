@@ -369,6 +369,8 @@ dialog.skill-dialog .dlg-body { max-height: 66vh; gap: 12px; }
 
 /* ---------- Export: preview, editor, chat, history ---------- */
 .export-grid.collab { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* Same specificity as the rule above, so narrow screens get one column here too. */
+@media (max-width: 960px) { .export-grid.collab { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 961px) { .preview-col { position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow: auto; padding-right: 4px; } }
 .preview-bar { padding: 10px 14px; }
 form.inline-form { flex-wrap: nowrap; }

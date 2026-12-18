@@ -142,6 +142,15 @@ uv run pytest
 
 Tests that need LibreOffice are skipped when it is not installed. The golden test on your own resume is skipped when `data/master/` is empty; a synthetic resume (Alex Rivera, used in the screenshots) is always tested.
 
+To check every screen in a real browser (Chromium), with the synthetic resume and a fake model:
+
+```sh
+uv run python -m tools.browser_review          # screenshots in data/quality/browser/
+uv run python -m tools.browser_review --docs   # refresh the pictures in this README
+```
+
+It opens every screen and every Export tab, in dark mode and at phone width, and fails on a JavaScript error, a server error or a page wider than the window.
+
 ## Credit
 
 This project started from [Customize-Resume](https://github.com/sanketmuchhala/Customize-Resume) by Sanket Muchhala. His original browser app is kept unchanged in `legacy/`. The four-step flow used here (analyze, strategize, apply, validate) and the resume JSON shape come from his work.
