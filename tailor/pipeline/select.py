@@ -64,7 +64,7 @@ def select(master: MasterResume, matcher: Matcher, placed: list[PlacedSkill] | N
         ranked = sorted(role.bullets, key=lambda b: -(bullet_scores[b.source_id]
                                                       + IMPACT_WEIGHT * impact(b.text)))
         if budget is not None:
-            rb = budget.for_role(i, len(ranked))
+            rb = budget.for_role(i, len(ranked), role.title, role.company)
             best = bullet_scores[ranked[0].source_id] if ranked else 0.0
             extra = [b for b in ranked[rb.min:rb.max]
                      if matcher.text_score(b.text) > 0

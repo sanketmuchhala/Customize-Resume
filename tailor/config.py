@@ -20,6 +20,19 @@ from tailor.validate.lint import LintRules
 class RoleBudget:
     min: int
     max: int
+    # Optional match (case-insensitive substrings of the role's title and company).
+    # A rule with either set applies to matching roles wherever they are in the
+    # list; rules with neither apply by position, newest role first.
+    title: str = ""
+    company: str = ""
+
+    @property
+    def named(self) -> bool:
+        return bool(self.title or self.company)
+
+    def matches(self, title: str, company: str) -> bool:
+        return (self.named and self.title.lower() in (title or "").lower()
+                and self.company.lower() in (company or "").lower())
 
 
 @dataclass(frozen=True)
@@ -35,9 +48,17 @@ class Budget:
     # page is under min_pages without them. At most this many.
     fill_skills: int = 6
 
-    def for_role(self, index: int, available: int) -> RoleBudget:
-        """Budget for the index-th role (newest first), clamped to the bullets it has."""
-        b = self.roles[index] if index < len(self.roles) else self.default_role
+    def for_role(self, index: int, available: int,
+                 title: str = "", company: str = "") -> RoleBudget:
+        """Budget for a role, clamped to the bullets it has.
+
+        The first rule naming this role's title or company wins; otherwise the
+        index-th rule without a name (roles newest first); otherwise default_role.
+        """
+        b = next((r for r in self.roles if r.matches(title, company)), None)
+        if b is None:
+            by_pos = [r for r in self.roles if not r.named]
+            b = by_pos[index] if index < len(by_pos) else self.default_role
         hi = min(b.max, available)
         return RoleBudget(min(b.min, hi), hi)
 
@@ -47,7 +68,7 @@ class Budget:
             lo, hi = int(d["min"]), int(d["max"])
             if lo < 0 or hi < lo:
                 raise ValueError(f"Bad role budget {d}: need 0 <= min <= max.")
-            return RoleBudget(lo, hi)
+            return RoleBudget(lo, hi, str(d.get("title", "")), str(d.get("company", "")))
 
         b = cls(
             max_pages=int(data.get("max_pages", 2)),

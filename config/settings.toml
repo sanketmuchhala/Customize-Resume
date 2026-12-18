@@ -28,7 +28,10 @@ max_pages = 2
 # 1.5 means page 2 must be at least half full.
 min_pages = 1.5
 
-# Bullets per role by position, newest role first (as in the master).
+# Bullets per role. A rule with title and/or company (case-insensitive parts of
+# the role's title and company) applies to that role wherever it is; rules
+# without either apply by position, newest role first (as in the master).
+# Example: { title = "Network Analyst", company = "Way to Web", min = 5, max = 5 }
 # min: never fewer, even when trimming. max: never more.
 # Bullets between min and max are used only to fill space, and only when the
 # bullet scores at least fill_relevance times the role's best bullet.

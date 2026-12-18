@@ -244,7 +244,7 @@ def _budget_check(t: TailoredResume, master: MasterResume, settings: Settings) -
     counts = role_counts(t, master)
     parts, ok = [], True
     for i, r in enumerate(master.roles):
-        rb = settings.budget.for_role(i, len(r.bullets))
+        rb = settings.budget.for_role(i, len(r.bullets), r.title, r.company)
         n = counts[r.source_id]
         ok &= rb.min <= n <= rb.max
         rng = f"{rb.min}" if rb.min == rb.max else f"{rb.min}-{rb.max}"

@@ -225,3 +225,26 @@ def test_short_resume_is_filled_to_at_least_one_and_a_half_pages(tmp_path, lexic
     checks = {c.check: c for c in t.audit_report.checks}
     assert checks["page_fill"].passed and checks["bullet_budget"].passed
     assert t.page_fill == res.fill
+
+
+def test_role_budget_by_title_and_company_wins_over_position():
+    b = Budget.from_toml({"roles": [
+        {"min": 5, "max": 5},
+        {"title": "intern", "company": "matangi", "min": 3, "max": 4},
+        {"min": 4, "max": 4},
+    ]})
+    # A named rule applies wherever the role sits, case-insensitively.
+    assert b.for_role(0, 9, "IT Support Intern", "Matangi Printing Press") == RoleBudget(3, 4)
+    # Unnamed rules count by position among themselves: the named rule is skipped.
+    assert b.for_role(0, 9, "Network Analyst", "Way to Web") == RoleBudget(5, 5)
+    assert b.for_role(1, 9, "Python Developer", "Way to Web") == RoleBudget(4, 4)
+    # Both parts must match; with no rule left the default applies.
+    assert b.for_role(2, 9, "IT Support Intern", "Other Co") == b.default_role
+    # Still clamped to the bullets the role has.
+    assert b.for_role(5, 2, "Support Intern", "Matangi") == RoleBudget(2, 2)
+
+
+def test_role_budget_with_only_a_title_matches_any_company():
+    b = Budget.from_toml({"roles": [{"title": "Python Developer", "min": 0, "max": 2}]})
+    assert b.for_role(3, 5, "Python Developer", "Anywhere") == RoleBudget(0, 2)
+    assert b.for_role(0, 5, "Analyst", "Anywhere") == b.default_role
