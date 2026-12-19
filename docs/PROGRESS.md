@@ -298,3 +298,39 @@ v2 turns the single-run tailor into an application tracker: a Skills database wi
 
 ## Next step
 None: waiting for review of the pull request into main.
+
+# Next phase: page length, templates, three-layer scoring
+
+Spec: `docs/next-phase-blueprint.md`. Branch `feature/next-phase`, worktree `.worktrees/next-phase`.
+Each phase stops for review before the next.
+
+## Step 0: Setup
+- [x] Worktree and branch, `.worktrees/` excluded locally
+- [x] `CLAUDE.md` with invariants, commands and architecture
+- [x] Baseline: pytest and ruff
+
+## Phase 1: Schema, rubric, Layer A, Layer C
+- [x] `tailor/design.py` (Design tokens, page target, Auto recommendation) and `tailor/schema/design.schema.json`
+- [x] `TailoredResume.design` (stored in snapshots, no DB column change; old runs load with defaults)
+- [x] `config/rubric.yaml` and `tailor/rubric.py`
+- [x] Layer A: `tailor/scoring/quality.py`, JD-agnostic (`ResumeView` has no JD fields), no LLM, structured deductions
+- [x] Layer C: `tailor/scoring/ats_audit.py`, pdfminer.six stream order + pdfplumber visual/flow + docx order, Pass/Warn/Fail
+- [x] API `GET /api/runs/{id}/quality`, `GET /api/runs/{id}/ats-audit`; CLI `tailor score`; doctor checks PDF readers and Chromium
+- [x] Tests: `tests/test_quality_score.py`, `tests/test_ats_audit.py`, API test; <1s re-score, no LLM or network, JD invariance
+
+### Phase 1 log
+- Baseline before any change: 257 passed, 11 failed, 12 skipped. All 11 failures are environmental: the synthetic
+  test resumes use Calibri, and this machine has only Carlito, so the font check refuses to render.
+- After Phase 1: 283 passed, the same 11 failed, 12 skipped; ruff clean. Layer A on the real master: 9 ms.
+- `tailor golden` not run: `config/settings.toml` names `data/master/Resume_Modi.docx`, which is not on this machine.
+- Not done (by design): spelling check (needs a dictionary dependency); Layer A's ATS category uses the latest
+  Layer C audit only after an export.
+
+## Phase 2: Templates 1-4, Letter/A4, Stages 0-1, DOCX builder
+- [ ] Not started
+
+## Phase 3: Diagnostics drawer, Content Lock, tick-box pruning
+- [ ] Not started
+
+## Phase 4: Templates 5-6, Mirror, embeddings, embedded JSON, locales
+- [ ] Not started
