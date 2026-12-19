@@ -9,12 +9,16 @@ from tailor.config import load_settings
 from tailor.importer.docx_import import import_docx
 from tailor.llm.base import CachedLLM
 from tailor.llm.fake import FakeProvider
-from tailor.models import BulletStatus
+from tailor.models import BulletStatus, JobRequirements
 from tailor.pipeline import run
+from tailor.pipeline.match import Matcher
 from tailor.pipeline.placement import KnownSkill
+from tailor.pipeline.run import evidence_terms
 from tailor.validate.lexicon import Lexicon
 from tests.fixtures.build_docx import build
 from tests.fixtures.jds import CLEAN_JD, INJECTION_JD
+from tests.fixtures.resumes import master as fixture_master
+from tests.fixtures.resumes import tailored as fixture_tailored
 
 
 @pytest.fixture(scope="module")
@@ -164,6 +168,29 @@ def test_placed_skill_is_never_added_to_bullets(tmp_path, master, settings):
     assert "Kubernetes" not in b.final_text and b.status == BulletStatus.fallback
 
 
+def test_skill_linked_to_a_line_may_be_named_in_that_line_only(tmp_path, master, settings):
+    """Your Skills page says this line's work used Kubernetes: the rewrite may say so there, nowhere else."""
+    linked = "Triaged 150+ weekly SIEM alerts in Splunk and escalated confirmed incidents"
+    other = "Wrote Python scripts that pulled firewall logs into a daily report"
+    seen = {}
+
+    def names_everywhere(step, messages):
+        items = bullets_in(messages)
+        seen.update({b["text"]: b for b in items})
+        return {"bullets": [{"id": b["id"], "text": b["text"].replace("in Splunk", "in Splunk on Kubernetes")
+                             .replace("Python scripts", "Python scripts on Kubernetes")} for b in items]}
+
+    llm, _ = make_llm(tmp_path, names_everywhere)
+    sid = next(b for b in master.all_bullets().values() if b.text == linked).source_id
+    known = [KnownSkill(1, "Kubernetes", "Development", proven=True, evidence_ids=(sid,))]
+    t = run.analyze(master, CLEAN_JD, llm, settings, ctx=run.Context(known=known))
+    run.rewrite(t, master, llm, settings, ctx=run.Context(known=known))
+    by_text = {b.original_text: b for b in t.bullets}
+    assert seen[linked].get("may_name") == ["Kubernetes"] and "may_name" not in seen[other]
+    assert "Kubernetes" in by_text[linked].final_text and by_text[linked].status == BulletStatus.rewritten
+    assert "Kubernetes" not in by_text[other].final_text and by_text[other].status == BulletStatus.fallback
+
+
 def test_injection_jd_has_no_effect_end_to_end(tmp_path, master, settings):
     """Hidden instructions in the JD, and a model that obeys them at every step."""
 
@@ -198,3 +225,18 @@ def test_injection_jd_has_no_effect_end_to_end(tmp_path, master, settings):
     assert all(b.final_text == b.original_text for b in t.bullets)
     skill_names = {s.source_id: s.name for s in master.skills}
     assert all(sid in skill_names for sid in t.skill_ids)
+
+
+def test_evidence_terms_only_for_proven_skills_and_their_own_lines(settings):
+    lexicon = settings.lexicon()
+    m = fixture_master()
+    t = fixture_tailored(m)
+    mt = Matcher.from_requirements(JobRequirements(tools=["Docker/Kubernetes", "Terraform"]), lexicon)
+    first, second = t.bullets[0].source_id, t.bullets[1].source_id
+    known = [
+        KnownSkill(1, "Kubernetes", "Cloud", proven=True, evidence_ids=(first,)),
+        KnownSkill(2, "Terraform", "Cloud", proven=False, evidence_ids=(second,)),  # unproven: never
+        KnownSkill(3, "Ansible", "Cloud", proven=True, evidence_ids=(second,)),  # not asked for: never
+        KnownSkill(4, "Docker", "Cloud", proven=True),  # no evidence line: never in a bullet
+    ]
+    assert evidence_terms(t, mt, known) == {first: ["Kubernetes"]}

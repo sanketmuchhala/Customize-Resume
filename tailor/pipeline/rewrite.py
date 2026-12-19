@@ -20,19 +20,22 @@ from tailor.validate.facts import check_facts
 from tailor.validate.lexicon import Lexicon
 from tailor.validate.lint import LintRules, check_outcomes, check_repeats, first_verb, lint_bullet, lint_variety
 
-PROMPT_VERSION = "rewrite-v5"
+PROMPT_VERSION = "rewrite-v6"
 LINE_CODES = ("too_long", "widow")
 
 SYSTEM_TEMPLATE = """You rephrase resume bullets. You never add information.
 
 You get a JSON list of bullets, each with an "id", its "text", and "focus_terms"
-(words already in that bullet that matter for the job). Return every bullet with
-the same "id" and a rephrased "text".
+(words already in that bullet that matter for the job). Some bullets also have
+"may_name": skills your Skills records say this bullet's work used. You may name
+those in that bullet only, where it reads true; never in another bullet. Return
+every bullet with the same "id" and a rephrased "text".
 
 Hard rules:
 - Keep every fact exactly: every number, percentage, date, tool, product, and
   certification in the text must stay, with the same value.
-- Add nothing: no new numbers, tools, skills, names, team sizes, or results.
+- Add nothing: no new numbers, tools, skills, names, team sizes, or results
+  (the only exception is a bullet's own "may_name" skills).
 - Do not merge, split, drop, or invent bullets. Return exactly the ids you got.
 - Substance first: lead with what was done and the tool or system it was done
   with. Move focus_terms toward the start where it reads naturally.
@@ -107,6 +110,7 @@ def rewrite_bullets(
     rules: LintRules,
     *,
     approved_for_bullets: list[str],
+    approved_by_bullet: dict[str, list[str]] | None = None,
     bold_terms: list[str],
     rewrite_ids: set[str] | None = None,
     fitter: LineFitter | None = None,
@@ -114,6 +118,14 @@ def rewrite_bullets(
 ) -> RewriteOutcome:
     """Rewrite the bullets whose ids are in rewrite_ids (default: role and project bullets)."""
     calls_before = llm.calls
+    by_bullet = approved_by_bullet or {}
+
+    def approved(sid: str) -> list[str]:
+        return approved_for_bullets + by_bullet.get(sid, [])
+
+    def focus(text: str, sid: str) -> list[str]:
+        terms = [matcher.shown_as(r, text) for r in matcher.text_hits(text)]
+        return list(dict.fromkeys(terms + by_bullet.get(sid, [])))
     work = [b.model_copy(deep=True) for b in bullets]
     targets = [b for b in work if (rewrite_ids is None and b.parent_id != "summary"
                                    and not b.parent_id.startswith("edu."))
@@ -130,8 +142,9 @@ def rewrite_bullets(
         return fitter.issues(text, kind_for(by_id[sid].parent_id), sid, bold)
 
     def item(b: TailoredBullet) -> dict:
-        out = {"id": b.source_id, "text": b.original_text,
-               "focus_terms": [r.term for r in matcher.text_hits(b.original_text)]}
+        out = {"id": b.source_id, "text": b.original_text, "focus_terms": focus(b.original_text, b.source_id)}
+        if by_bullet.get(b.source_id):
+            out["may_name"] = by_bullet[b.source_id]
         target = line_issues(b.source_id, b.original_text)
         if target:  # the master text itself is too long or leaves a short last line
             out["line_target"] = target[0].message
@@ -158,7 +171,7 @@ def rewrite_bullets(
                 problems[sid] = [Issue(bullet_id=sid, code="missing_id",
                                        message="The model did not return this bullet.")]
                 continue
-            errs = [i for i in validate_rewrite(b.original_text, text, approved_for_bullets,
+            errs = [i for i in validate_rewrite(b.original_text, text, approved(sid),
                                                 lexicon, rules, sid) if i.severity == Severity.error]
             errs += line_issues(sid, text)
             if errs:
@@ -188,7 +201,7 @@ def rewrite_bullets(
     def retry(ids: list[str], cands: dict[str, str]) -> dict[str, str]:
         retry_payload = {"bullets": [
             {"id": sid, "text": by_id[sid].original_text,
-             "focus_terms": [r.term for r in matcher.text_hits(by_id[sid].original_text)],
+             "focus_terms": focus(by_id[sid].original_text, sid),
              "problems_with_your_last_version": [i.message for i in problems[sid]],
              "your_last_version": cands.get(sid)}
             for sid in ids
@@ -220,7 +233,7 @@ def rewrite_bullets(
             # closest to the rule (the master text counts too) and flag it.
             kind = kind_for(b.parent_id)
             # The master text competes only if it passes the writing checks too (no "Utilized ...").
-            master_ok = not [i for i in validate_rewrite(b.original_text, b.original_text, approved_for_bullets,
+            master_ok = not [i for i in validate_rewrite(b.original_text, b.original_text, approved(sid),
                                                          lexicon, rules, sid) if i.severity == Severity.error]
             options = valid[sid] + ([b.original_text] if master_ok else [])
             best = min(options, key=lambda x: (fitter.badness(x, kind), x != b.original_text))

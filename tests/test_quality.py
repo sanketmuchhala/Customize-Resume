@@ -48,7 +48,7 @@ def test_rewrite_prompt_names_weak_verbs_and_the_results_rule():
     from tailor.pipeline.rewrite import PROMPT_VERSION, _system
 
     text = _system(RULES, ["triaged"])
-    assert PROMPT_VERSION == "rewrite-v5"
+    assert PROMPT_VERSION == "rewrite-v6"
     assert "Never start with: handled" in text and "Never add a result" in text and "Substance first" in text
 
 

@@ -8,6 +8,7 @@ rewrite()  place, reorder, rephrase bullets, validate, bold
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -163,6 +164,7 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
     outcome = rw.rewrite_bullets(
         t.bullets, llm, matcher, lexicon, rules,
         approved_for_bullets=[],
+        approved_by_bullet=evidence_terms(t, matcher, ctx.known if ctx else []),
         bold_terms=ranked, fitter=fitter, max_bold=rules.max_bold_per_bullet,
     )
     t.bullets = outcome.bullets
@@ -191,6 +193,25 @@ def rewrite(t: TailoredResume, master: MasterResume, llm: CachedLLM, settings: S
     if outcome.errors:
         a.add("llm_errors", False, " | ".join(outcome.errors))
     return outcome
+
+
+def evidence_terms(t: TailoredResume, matcher: Matcher, known) -> dict[str, list[str]]:
+    """Skills a rewrite may name in a bullet: proven skills the JD asks for, only in the
+    bullets your Skills page records as their evidence. Never in any other bullet."""
+    shown = {b.source_id for b in t.bullets}
+    out: dict[str, list[str]] = {}
+    for k in known:
+        if not k.proven or not k.evidence_ids:
+            continue
+        names = [n for r in matcher.requirements for n in k.names()
+                 if matcher.names_term(r, n) and not re.search(r"\d", n)]
+        if not names:
+            continue
+        name = min(names, key=len)
+        for sid in k.evidence_ids:
+            if sid in shown and name not in out.get(sid, []):
+                out.setdefault(sid, []).append(name)
+    return out
 
 
 def measure_lines(t: TailoredResume, fitter) -> None:
