@@ -191,7 +191,7 @@ def test_flags_and_long_shot_verdict(master, lexicon):
     profile = Profile(clearance="Secret", us_citizen=True, work_setups=["remote"], locations=["Columbus"])
     m = score_match(master, req, Matcher.from_requirements(req, lexicon), profile=profile, today=TODAY)
     flags = {f.code: f.status for f in m.flags}
-    assert flags == {"years": "fail", "education": "fail", "clearance": "fail", "citizenship": "ok",
+    assert flags == {"years": "warn", "education": "fail", "clearance": "fail", "citizenship": "ok",
                      "work_setup": "fail", "location": "check"}
     assert m.verdict == "Long shot" and "not met" in m.reason
 

@@ -102,6 +102,9 @@ class Scoring:
         ("job", 1.0), ("project", 0.9), ("lab", 0.9), ("cert", 0.85), ("coursework", 0.75), ("skills_line", 0.7))
     demand_boost: float = 0.25  # ranking boost for terms many of your saved JDs ask for
     intern_weight: float = 0.5  # internship months count this much toward years of experience
+    # Years asked are a guide, not a cutoff: this share of them counts as meeting it
+    # (0.75: 3 of 4 years is full credit); below it, credit falls in proportion.
+    years_grace: float = 0.75
     verdicts: tuple[tuple[str, float], ...] = (
         ("Strong match", 75), ("Good match", 60), ("Stretch", 45), ("Long shot", 0))
 
@@ -127,12 +130,15 @@ class Scoring:
             evidence=pairs("evidence", d.evidence),
             demand_boost=float(data.get("demand_boost", d.demand_boost)),
             intern_weight=float(data.get("intern_weight", d.intern_weight)),
+            years_grace=float(data.get("years_grace", d.years_grace)),
             verdicts=tuple(sorted(pairs("verdicts", d.verdicts), key=lambda kv: -kv[1])),
         )
         if any(w < 0 for _, w in s.weights) or not sum(w for _, w in s.weights):
             raise ValueError("scoring.weights must be zero or more, and not all zero.")
         if not 0 <= s.shown_floor <= 1:
             raise ValueError("scoring.shown_floor must be between 0 and 1.")
+        if not 0 < s.years_grace <= 1:
+            raise ValueError("scoring.years_grace must be above 0 and at most 1.")
         if s.half_life_years <= 0:
             raise ValueError("scoring.half_life_years must be above 0.")
         return s

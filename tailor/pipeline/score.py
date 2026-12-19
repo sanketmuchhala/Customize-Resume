@@ -48,12 +48,16 @@ from tailor.profile import Profile
 
 DEGREES = {"none": 0, "associate": 1, "bachelor": 2, "master": 3, "phd": 4}
 _DEGREE_NAMES = {1: "an associate degree", 2: "a bachelor's", 3: "a master's", 4: "a PhD"}
+# An abbreviation may end with a dot ("B.E.", "B.Tech.", "M.S."): "(?:\.|\b)" accepts either.
+_END = r"(?:\.|\b)"
 _DEGREE_RES = [
-    (4, r"\bph\.?\s?d\b|doctor(ate)? of"),
-    (3, r"\bmaster|\bm\.?\s?s\.?c?\b|\bmba\b|\bm\.?\s?tech\b|\bm\.?\s?eng\b|\bm\.?\s?a\.?\b"),
-    (2, r"\bbachelor|\bb\.?\s?s\.?c?\b|\bb\.?\s?a\.?\b|\bb\.?\s?e\.?\b|\bb\.?\s?tech\b|\bb\.?\s?eng\b"),
+    (4, rf"\bph\.?\s?d{_END}|doctor(ate)? of"),
+    (3, rf"\bmaster|\bm\.?\s?s\.?c?{_END}|\bmba\b|\bm\.?\s?tech{_END}|\bm\.?\s?eng{_END}|\bm\.?\s?a{_END}"),
+    (2, rf"\bbachelor|\bb\.?\s?s\.?c?{_END}|\bb\.?\s?a{_END}|\bb\.?\s?e{_END}|\bb\.?\s?tech{_END}|\bb\.?\s?eng{_END}"),
     (1, r"\bassociate"),
 ]
+# Requirements no amount of skill offsets: a fail here makes the verdict the lowest one.
+DEAL_BREAKERS = {"clearance", "citizenship", "work_setup"}
 _CLEARANCES = [(4, r"ts\s*/\s*sci|ts\s+sci|sci\b"), (3, r"top\s+secret|\bts\b"), (2, r"\bsecret\b"),
                (1, r"public\s+trust")]
 
@@ -72,6 +76,14 @@ def clearance_level(text: str | None) -> int | None:
         if re.search(rx, text, re.IGNORECASE):
             return level
     return None
+
+
+def education_level(entry) -> int | None:
+    """Degree level of an education entry. Reads the degree field, and the institution
+    field when the degree field names no degree: an import can swap the two lines
+    (school first, degree second), and the degree must still count."""
+    level = degree_level(entry.degree or "")
+    return level if level is not None else degree_level(entry.institution or "")
 
 
 def years_of_experience(master: MasterResume, intern_weight: float, today: date | None = None) -> float:
@@ -191,7 +203,7 @@ class Engine:
             if self.matcher.in_text(r, f"{c.name} {c.issuer or ''}"):
                 offer(base * self.ev.get("cert", 0.85), f"certification: {c.name}")
         for e in self.master.education:
-            texts = [e.degree] + [d.text for d in e.details]
+            texts = [e.degree, e.institution] + [d.text for d in e.details]
             if any(self.matcher.in_text(r, t) for t in texts):
                 offer(base * self.ev.get("coursework", 0.75), f"in your education at {e.institution}")
         if best.value == 0 and any(self.matcher.in_text(r, c) for c in self.master.order.skill_categories):
@@ -199,16 +211,26 @@ class Engine:
         return best
 
 
-def _flags(req: JobRequirements, profile: Profile, years: float, degree: int | None) -> list[Flag]:
+def years_credit(years: float, need: float, grace: float) -> float:
+    """Years asked are a guide: grace x need or more is full credit, less falls in proportion."""
+    return 1.0 if not need else min(1.0, years / (need * grace))
+
+
+def _flags(req: JobRequirements, profile: Profile, years: float, degree: int | None,
+           grace: float = 0.75) -> list[Flag]:
     flags: list[Flag] = []
     if req.years_required:
         need = req.years_required
         if years >= need:
             flags.append(Flag(code="years", label="Experience", status="ok",
                               detail=f"{_fmt_years(years)} against {_fmt_years(need)} asked."))
+        elif years >= grace * need:
+            flags.append(Flag(code="years", label="Experience", status="ok",
+                              detail=f"{_fmt_years(years)} against {_fmt_years(need)} asked: close enough. "
+                                     "Years in a posting are a guide, not a cutoff."))
         else:
             short = round(need - years, 1)
-            flags.append(Flag(code="years", label="Experience", status="warn" if years >= 0.6 * need else "fail",
+            flags.append(Flag(code="years", label="Experience", status="warn" if years >= 0.5 * need else "fail",
                               detail=f"{_fmt_years(years)} against {_fmt_years(need)} asked "
                                      f"({_fmt_years(short)} short; internships count half)."))
     need_deg = DEGREES.get(req.education, 0)
@@ -283,7 +305,7 @@ def score_match(master: MasterResume, req: JobRequirements, matcher: Matcher,
         return (got / total if total else 0.0), f"{shown} of {len(reqs)} shown, {strong} strongly"
 
     years = years_of_experience(master, scoring.intern_weight, today)
-    degrees = [lv for e in master.education if (lv := degree_level(e.degree)) is not None]
+    degrees = [lv for e in master.education if (lv := education_level(e)) is not None]
     degree = max(degrees) if degrees else None
 
     parts: list[tuple[str, str, float, str]] = []
@@ -294,7 +316,7 @@ def score_match(master: MasterResume, req: JobRequirements, matcher: Matcher,
     if preferred:
         parts.append(("preferred", "Preferred skills", *coverage(preferred)))
     if req.years_required:
-        parts.append(("experience", "Experience", min(1.0, years / req.years_required),
+        parts.append(("experience", "Experience", years_credit(years, req.years_required, scoring.years_grace),
                       f"{_fmt_years(years)} of {_fmt_years(req.years_required)} asked"))
     need_deg = DEGREES.get(req.education, 0)
     if need_deg:
@@ -334,10 +356,12 @@ def score_match(master: MasterResume, req: JobRequirements, matcher: Matcher,
                      note=("Required" if r.required else "Preferred") + note_demand(r))
             for r in misses[:5]]
 
-    flags = _flags(req, profile, years, degree)
+    flags = _flags(req, profile, years, degree, scoring.years_grace)
     failed = [f for f in flags if f.status == "fail"]
     verdict = next((name for name, floor in scoring.verdicts if score >= floor), scoring.verdicts[-1][0])
-    if failed:
+    # Years and degree are weighted parts of the score, as employers weigh them; they
+    # never force the verdict. Deal-breakers no score can offset still do.
+    if any(f.code in DEAL_BREAKERS for f in failed):
         verdict = scoring.verdicts[-1][0]
     reason_bits = []
     for f in failed:
@@ -346,7 +370,8 @@ def score_match(master: MasterResume, req: JobRequirements, matcher: Matcher,
     if required:
         shown = sum(1 for r in required if credits[r.term].value > 0)
         reason_bits.append(f"your resume shows {shown} of {len(required)} required terms")
-    if req.years_required:
+    years_flag = next((f for f in flags if f.code == "years"), None)
+    if years_flag is not None and years_flag.status != "ok":  # only mention years when they fall short
         reason_bits.append(f"{_fmt_years(years)} of experience against {_fmt_years(req.years_required)} asked")
     checks = [f.label.lower() for f in flags if f.status == "check"]
     if checks:

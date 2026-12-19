@@ -80,12 +80,7 @@ def industry_key(industry: str | None, frameworks: dict[str, list[str]]) -> str 
 
 def _names_term(r: Requirement, k: KnownSkill, matcher: Matcher) -> bool:
     """Does the database skill name this term? Same name, alias or lexicon entry only."""
-    for name in k.names():
-        if _loose(name) == _loose(r.term):
-            return True
-        if r.canonical and matcher.lexicon.canonical(name) == r.canonical:
-            return True
-    return False
+    return any(matcher.names_term(r, name) for name in k.names())
 
 
 def _in_master(term: str, master: MasterResume, matcher: Matcher, blocks: list[str]) -> bool:

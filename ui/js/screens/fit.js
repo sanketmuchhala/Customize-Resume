@@ -110,8 +110,8 @@ function matchCard(run) {
       terms));
 }
 
-// A failed hard requirement makes the verdict "Long shot" even with a high score,
-// so colour follows the verdict, not the number.
+// A failed deal-breaker (clearance, citizenship, work setup) makes the verdict "Long shot"
+// even with a high score, so colour follows the verdict, not the number.
 function verdictClass(v) {
   return /strong|good/i.test(v) ? "ok" : /long/i.test(v) ? "warn" : "accent";
 }

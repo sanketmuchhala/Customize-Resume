@@ -13,6 +13,7 @@ from tailor.config import Scoring
 from tailor.models import FitResult, JobRequirements, MasterResume, Skill
 from tailor.pipeline.dates import end_of, recency, years_since
 from tailor.validate.lexicon import Lexicon, find_spans
+from tailor.validate.lint import _stem
 
 # How much each kind of requirement counts toward the fit score.
 KIND_WEIGHTS = {"skills": 1.0, "tools": 1.0, "frameworks": 1.0, "certifications": 1.0, "keywords": 0.5}
@@ -34,6 +35,115 @@ def _loose(text: str) -> str:
     return re.sub(r"[\s\-/]+", " ", text.lower()).strip()
 
 
+# Trailing words a JD adds to a skill without changing it ("MLOps capabilities").
+_GENERIC_TAIL = {"capabilities", "capability", "efforts", "activities", "experience", "knowledge", "concepts",
+                 "skills"}
+_PAREN = re.compile(r"\s*\(([^()]{1,40})\)")
+_SLASH_GROUP = re.compile(r"[^\s/]+(?:/[^\s/]+)+")
+
+
+def _initials_match(words: list[str], acronym: str) -> bool:
+    caps = [c.lower() for c in acronym if c.isupper()]
+    return len(caps) == len(words) and all(w[:1].lower() == c for w, c in zip(words, caps))
+
+
+def _expand_parens(term: str) -> list[str]:
+    """'Amazon Web Services (AWS)' -> the term without the parenthesis, and 'AWS'.
+    'application programming interface (API) design' -> '... design' and 'API design'."""
+    m = _PAREN.search(term)
+    if not m:
+        return [term]
+    inner = m.group(1).strip()
+    before, after = term[:m.start()], term[m.end():]
+    out = _expand_parens((before + after).strip())
+    if re.search(r"[A-Z]", inner) and " " not in inner:
+        words = [w for w in re.split(r"[\s\-]+", before.strip()) if w]
+        n = sum(c.isupper() for c in inner)
+        keep = words[:-n] if 0 < n <= len(words) and _initials_match(words[-n:], inner) else []
+        out += _expand_parens(" ".join([*keep, inner]) + after)
+    return out
+
+
+def _expand_slashes(term: str, depth: int = 0) -> list[str]:
+    """'Docker/Kubernetes' -> both; 'tool/function calling' -> 'tool calling', 'function calling'.
+    Pairs with a piece of two characters or fewer (CI/CD, TCP/IP, UI/UX, A/B) stay whole."""
+    if depth > 3:
+        return [term]
+    for g in _SLASH_GROUP.finditer(term):
+        pieces = g.group(0).split("/")
+        if any(len(p.strip("()-,.")) <= 2 for p in pieces):
+            continue
+        before, after = term[:g.start()], term[g.end():]
+        out = []
+        for p in pieces:
+            out += _expand_slashes(f"{before}{p}{after}".strip(), depth + 1)
+            if after.strip() and re.search(r"[A-Z]", p):  # a name: "Claude/GPT models" -> "Claude"
+                out += _expand_slashes(f"{before}{p}".strip(), depth + 1)
+        return out
+    return [term]
+
+
+def term_alternatives(term: str) -> list[str]:
+    """Names any of which shows a JD term: the term itself first, then its parts.
+
+    JD terms often bundle options ("Docker/Kubernetes", "Terraform/CloudFormation") or a
+    name with its acronym ("Amazon Web Services (AWS)"). A resume that shows one of the
+    options, or uses the acronym, shows the term. Nothing here adds a fact: these are
+    only the ways the JD itself named the term.
+    """
+    out: list[str] = []
+    for a in _expand_parens(term.strip()):
+        for b in _expand_slashes(a):
+            words = b.split()
+            if len(words) > 1 and words[-1].lower() in _GENERIC_TAIL:
+                b2 = " ".join(words[:-1])
+                out += [b, b2]
+            else:
+                out.append(b)
+    seen, result = set(), []
+    for a in [term.strip(), *out]:
+        a = " ".join(a.split()).strip(" ,.-")
+        if len(a) >= 2 and a.lower() not in seen:
+            seen.add(a.lower())
+            result.append(a)
+    return result
+
+
+_STOP = {"and", "or", "of", "the", "a", "an", "to", "for", "in", "with", "on", "at", "by", "&", "as"}
+
+
+def _content_words(name: str) -> list[str]:
+    words = [w.strip(",.;:()") for w in name.split()]
+    return [w for w in words if w and w.lower() not in _STOP and w.lower() not in _GENERIC_TAIL]
+
+
+def _word_present(word: str, raw: set[str], stems: set[str]) -> bool:
+    parts = [p for p in word.split("-") if p]
+    for p in parts:
+        if len(p) <= 3 and any(c.isupper() for c in p):  # acronyms (API, PII, IAM) match exactly
+            if p not in raw and p + "s" not in raw:  # "APIs" shows "API"
+                return False
+        elif _stem(p.lower()) not in stems:
+            return False
+    return True
+
+
+def all_words_in(name: str, text: str) -> bool:
+    """A 2- to 4-word JD phrase is shown by a line that uses every one of its words.
+
+    JD phrases ("API design", "production real-time inference services") rarely appear
+    word for word, but a line that names each part is evidence of it. Word forms match
+    (model, modeling); short acronyms must match exactly; single words are not loosened.
+    """
+    words = _content_words(name)
+    if not 2 <= len(words) <= 4:
+        return False
+    tokens = re.findall(r"[A-Za-z0-9+#]+", text)
+    raw = set(tokens)
+    stems = {_stem(t.lower()) for t in tokens}
+    return all(_word_present(w, raw, stems) for w in words)
+
+
 @dataclass
 class Requirement:
     term: str
@@ -41,6 +151,13 @@ class Requirement:
     weight: float  # kind weight, times preferred_factor for a preferred term
     canonical: str | None
     required: bool = True
+    # Ways the JD named it (term_alternatives) and their lexicon canonicals, set by Matcher.
+    alternatives: tuple[str, ...] = ()
+    alt_canonicals: tuple[str, ...] = ()
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return self.alternatives or (self.term,)
 
 
 @dataclass
@@ -61,24 +178,50 @@ class Matcher:
                     continue
                 seen.add(key)
                 required = not req.is_preferred(term)
+                alts = tuple(term_alternatives(term))
+                canons = tuple(dict.fromkeys(c for a in alts if (c := lexicon.canonical(a))))
                 m.requirements.append(Requirement(term, kind, weight * (1 if required else preferred_factor),
-                                                  canon, required))
+                                                  canon, required, alts, canons))
         return m
 
     # -- single checks --
     def in_text(self, r: Requirement, text: str, found: dict | None = None) -> bool:
-        if r.canonical:
+        canons = r.alt_canonicals or ((r.canonical,) if r.canonical else ())
+        if canons:
             found = found if found is not None else self.lexicon.find(text)
-            if r.canonical in found:
+            if any(c in found for c in canons):
                 return True
-        return bool(find_spans(text, r.term))
+        if any(find_spans(text, name) for name in r.names):
+            return True
+        return any(all_words_in(name, text) for name in r.names)
+
+    def shown_as(self, r: Requirement, text: str) -> str:
+        """How this line shows the requirement, for the rewrite's focus terms: the JD's
+        own wording that appears in the line, else its plainest alternative."""
+        for name in r.names:
+            if find_spans(text, name):
+                return name
+        found = self.lexicon.find(text)
+        for c in r.alt_canonicals or ((r.canonical,) if r.canonical else ()):
+            if c in found:
+                start, end = found[c][0]
+                return text[start:end]
+        plain = [n for n in r.names if "/" not in n and "(" not in n]
+        return min(plain, key=len) if plain else r.term
+
+    def names_term(self, r: Requirement, name: str) -> bool:
+        """Is this skill name one of the ways the JD named the requirement?"""
+        if any(_loose(name) == _loose(n) for n in r.names):
+            return True
+        canon = self.lexicon.canonical(name)
+        return bool(canon) and (canon == r.canonical or canon in r.alt_canonicals)
 
     def skill_names(self, skill: Skill) -> list[str]:
         return [skill.name] + skill.aliases
 
     def matches_skill(self, r: Requirement, skill: Skill) -> bool:
         for name in self.skill_names(skill):
-            if _loose(name) == _loose(r.term):
+            if self.names_term(r, name):
                 return True
             if self.in_text(r, name):
                 return True

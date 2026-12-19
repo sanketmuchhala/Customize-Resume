@@ -134,7 +134,7 @@ def select(master: MasterResume, matcher: Matcher, placed: list[PlacedSkill] | N
         for s in master.skills:
             if matcher.matches_skill(r, s):
                 for name in [s.name] + s.aliases:
-                    if matcher.in_text(r, name) or _loose(name) == _loose(r.term):
+                    if matcher.in_text(r, name) or matcher.names_term(r, name):
                         if name not in ranked:
                             ranked.append(name)
     ranked += [p.name for p in asked if p.name not in ranked]
