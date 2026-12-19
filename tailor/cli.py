@@ -236,6 +236,56 @@ def cmd_quality(args) -> int:
     return 0 if all(c.problems == 0 for c in cards) else 1
 
 
+def cmd_score(args) -> int:
+    """Layer A (quality) and Layer C (ATS audit), offline: no model calls."""
+    import json
+    import time
+
+    from tailor.scoring.ats_audit import audit_files, audit_run_dir
+    from tailor.scoring.quality import score_master, score_run
+    from tailor.store import Store
+
+    s = load_settings()
+    store = Store(s.master_json, s.runs_dir)
+    start = time.perf_counter()
+    if args.run:
+        t, m, d = store.load_run(args.run)
+        audit = audit_run_dir(d, list(m.order.headings.values()))
+        q = score_run(t, m, s.lint_rules(), s.rubric(), audit)
+    else:
+        m = store.load_master()
+        pdf = Path(args.pdf) if args.pdf else None
+        docx = Path(args.docx) if args.docx else None
+        audit = audit_files(pdf, docx, known_headings=list(m.order.headings.values())) if (pdf or docx) else None
+        q = score_master(m, s.lint_rules(), s.rubric(), ats=audit)
+    took = time.perf_counter() - start
+    if args.json:
+        print(json.dumps({"quality": q.model_dump(), "ats_audit": audit.model_dump() if audit else None},
+                         indent=2))
+        return 0
+    print(f"Resume quality: {q.score:.0f}/100 ({q.band}), seniority {q.seniority}, {took * 1000:.0f} ms")
+    for c in q.categories:
+        print(f"  {c.label}: {c.points:.1f}/{c.max_points:.1f}")
+        for n in c.notes:
+            print(f"    - {n}")
+    if q.deductions:
+        print("Biggest deductions:")
+        for d in q.deductions[: args.top]:
+            where = f"[{d.bullet_id}] " if d.bullet_id else ""
+            print(f"  {d.point_delta:+.1f} {where}{d.reason}")
+            if d.fix_hint:
+                print(f"       fix: {d.fix_hint}")
+    if audit is not None:
+        n = audit.counts()
+        print(f"ATS parse audit: {n['pass']} pass, {n['warn']} warn, {n['fail']} fail (no overall percentage)")
+        for c in audit.checks:
+            if c.status != "pass":
+                print(f"  {c.status.upper()} {c.label}: {c.detail}")
+    else:
+        print("ATS parse audit: not run (pass --pdf/--docx, or --run after an export).")
+    return 0
+
+
 def cmd_serve(args) -> int:
     import socket
     import threading
@@ -322,6 +372,14 @@ def main(argv: list[str] | None = None) -> int:
     p_q.add_argument("samples", nargs="*", help="JD .txt files (default: samples/*.txt)")
     p_q.add_argument("--out", default="data/quality", help="folder for PDFs, page images and reports")
     p_q.set_defaults(func=cmd_quality)
+
+    p_score = sub.add_parser("score", help="resume quality score and ATS parse audit, offline (no model calls)")
+    p_score.add_argument("--run", help="score a tailored run (default: the master resume)")
+    p_score.add_argument("--pdf", help="with the master: audit this exported PDF too")
+    p_score.add_argument("--docx", help="with the master: audit this exported .docx too")
+    p_score.add_argument("--top", type=int, default=12, help="how many deductions to list")
+    p_score.add_argument("--json", action="store_true", help="print everything as JSON")
+    p_score.set_defaults(func=cmd_score)
 
     p_srv = sub.add_parser("serve", help="run the web app")
     p_srv.add_argument("--host", default="127.0.0.1")
