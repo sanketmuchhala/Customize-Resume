@@ -65,7 +65,37 @@ def run_checks(s: Settings, *, fonts: bool = True) -> list[Check]:
         p = shutil.which("pdftoppm")
     checks.append(Check("pdftoppm (Poppler)", bool(p),
                         p or "Not found. Only needed for `tailor golden` and the golden test.", fatal=False))
+    checks.append(_pdf_text_check())
+    checks.append(_chromium_check())
     return checks
+
+
+def _pdf_text_check() -> Check:
+    """The ATS parse audit reads PDFs with pdfminer.six and pdfplumber."""
+    try:
+        import pdfminer  # noqa: F401
+        import pdfplumber  # noqa: F401
+    except ImportError as e:
+        return Check("PDF text readers", False, f"{e.name} is missing. Run `uv sync`. The ATS audit needs it.",
+                     fatal=False)
+    return Check("PDF text readers", True, "pdfminer.six and pdfplumber (ATS audit)")
+
+
+def _chromium_check() -> Check:
+    """Playwright's Chromium renders the HTML templates (and fetches some job pages)."""
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            path = Path(pw.chromium.executable_path)
+    except Exception as e:  # driver missing or broken
+        return Check("Chromium (Playwright)", False, f"Playwright could not start ({e.__class__.__name__}).",
+                     fatal=False)
+    if path.exists():
+        return Check("Chromium (Playwright)", True, str(path))
+    return Check("Chromium (Playwright)", False,
+                 "Not installed. Run `uv run playwright install chromium`. Needed for the new resume templates.",
+                 fatal=False)
 
 
 def _font_check(s: Settings, soffice: str) -> Check:

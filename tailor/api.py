@@ -575,6 +575,27 @@ def create_app(settings: Settings | None = None,
                 "results": [r.model_dump(mode="json") for r in e.results]})
         return {**commit(t, new, body.label or edit_label(results)), "results": results}
 
+    @app.get("/api/runs/{run_id}/ats-audit")
+    def ats_audit(run_id: str):
+        """Layer C: Pass/Warn/Fail checks on the exported files, with the raw text a parser sees."""
+        from tailor.scoring.ats_audit import audit_run_dir
+
+        _, m, d = load(run_id)
+        audit = audit_run_dir(d, list(m.order.headings.values()))
+        if audit is None:
+            return {"audit": None, "detail": "Export first: the audit reads the exported PDF and .docx."}
+        return {"audit": audit, "counts": audit.counts()}
+
+    @app.get("/api/runs/{run_id}/quality")
+    def quality(run_id: str):
+        """Layer A: resume quality, from what the reader sees. The job description is never used."""
+        from tailor.scoring.ats_audit import audit_run_dir
+        from tailor.scoring.quality import score_run
+
+        t, m, d = load(run_id)
+        audit = audit_run_dir(d, list(m.order.headings.values()))
+        return score_run(t, m, settings.lint_rules(), settings.rubric(), audit)
+
     @app.post("/api/runs/{run_id}/chat")
     def chat(run_id: str, body: ChatIn):
         t, m, _ = load(run_id)

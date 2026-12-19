@@ -73,6 +73,44 @@ layer_a:
     word_targets:
       one_page: [350, 550]
       two_page: [700, 950]
+  # Points each Layer A check can take off, in the category's own points
+  # (before seniority rescaling). Each check has a cap so one problem cannot
+  # sink a whole category. Lists and thresholds above stay the single source.
+  checks:
+    impact:
+      metric_points: 15        # for the share of work lines with a verifiable number
+      metric_target: 0.6       # share of work lines with a number that earns full credit
+      weak_opener: {each: 2, cap: 10}
+      repeated_opener: {each: 1, cap: 5}   # beyond thresholds.max_verb_repeats
+      tense: {each: 1, cap: 5}
+      thin_bullet: {min_words: 7, each: 1, cap: 5}
+    brevity_style:
+      page_fit: {cap: 6}
+      bullets_per_role: {each: 1, cap: 4}  # outside thresholds.bullets_per_role_min/max
+      wrapped_lines: {max_lines: 2, each: 1, cap: 4}
+      word_count: {senior_scale: 1.15, cap: 4}
+      filler: {each: 0.5, cap: 2}
+      buzzword: {each: 0.5, cap: 2}
+      passive: {each: 0.5, cap: 2}
+      pronoun: {each: 1, cap: 3}
+      prose_block: {each: 2, cap: 2}       # longer than thresholds.max_prose_lines
+    growth_competency:
+      # Breadth of roles or a promotion; not a word list, so it sits beside the
+      # competency_multipliers above. Multiplier per seniority.
+      scope_multipliers: {entry: 0.5, mid: 1.0, senior: 1.3, exec: 1.5}
+    ats_hygiene:
+      missing_contact: 6
+      nonstandard_heading: {each: 1, cap: 3}
+      mixed_dates: 2
+      decorative_bullets: 2
+      empty_bullet: {each: 1, cap: 2}
+      # Layer C findings on the exported file (tailor/ats_audit).
+      file_finding: {fail: 3, warn: 1, cap: 8}
+      # These Layer C findings cap ATS hygiene at ats_parse_failure_cap_pct.
+      critical_findings: [selectable_text, contact_in_body, column_order_integrity,
+                          extraction_error, file_readable, file_type, file_size_limit]
+      # Common optional sections Layer A accepts besides layer_c.standard_section_headings.
+      extra_standard_headings: [Awards, Publications, Volunteering, Leadership, Activities, Honors]
 
 layer_b:
   # Only active, applicable categories participate; normalize their weights.

@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tailor.design import Design
+
 # ---------- Layout (read from the master docx, then locked) ----------
 
 
@@ -433,3 +435,5 @@ class TailoredResume(BaseModel):
     optional_ids: list[str] = []
     # Removed by you (editor); always stays out.
     excluded_ids: list[str] = []
+    # Presentation for this application only (template, page target, tokens, hidden items).
+    design: Design = Design()

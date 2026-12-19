@@ -183,6 +183,12 @@ class Settings:
     def lint_rules(self) -> LintRules:
         return LintRules.load(self.config_dir / "lint.toml")
 
+    def rubric(self):
+        """The quality-score rubric (config/rubric.yaml)."""
+        from tailor.rubric import load_rubric
+
+        return load_rubric(self.config_dir / "rubric.yaml")
+
     def frameworks(self) -> dict[str, list[str]]:
         data = tomllib.loads((self.config_dir / "frameworks.toml").read_text(encoding="utf-8"))
         return data.get("industries", {})

@@ -288,3 +288,18 @@ def test_match_score_and_your_details(env):
     assert again["match"]["score"] == m["score"]  # details only change flags
     listed = client.get("/api/runs").json()[0]
     assert listed["fit"] == m["score"] and listed["verdict"] == m["verdict"]
+
+
+def test_quality_and_ats_audit_endpoints(env):
+    """Layer A works before export; Layer C asks for an export first; neither calls the model."""
+    client, provider, _ = env
+    setup_master(client)
+    run = new_run(client)
+    calls = len(provider.requests)
+    q = client.get(f"/api/runs/{run['run_id']}/quality").json()
+    assert 0 <= q["score"] <= 100 and q["band"] and len(q["categories"]) == 4
+    assert all({"bullet_id", "check_id", "category", "severity", "point_delta", "reason", "fix_hint"} <= set(d)
+               for d in q["deductions"])
+    a = client.get(f"/api/runs/{run['run_id']}/ats-audit").json()
+    assert a["audit"] is None and "Export first" in a["detail"]
+    assert len(provider.requests) == calls
