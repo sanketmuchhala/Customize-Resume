@@ -1,0 +1,85 @@
+# Resume Quality Score (Layer A) rubric.
+#
+# These are transparent, editable heuristics, not a standard any ATS or recruiter
+# uses. Every number here is a default you can change. Layer A never looks at a
+# job description: changing or adding a JD cannot change this score.
+#
+# Each category starts at its full points; deductions are subtracted and the
+# category never goes below 0. Each check has a cap so one problem cannot sink a
+# whole category. Seniority multipliers scale category points, and the total is
+# rescaled back to 100.
+
+bands:            # lowest score for each band; anything lower is "Needs Work"
+  Exceptional: 90
+  Strong: 85
+  Solid: 80
+
+categories:
+  impact:   {label: "Impact & Quantified Achievements", points: 35}
+  brevity:  {label: "Brevity, Clarity & Style", points: 25}
+  growth:   {label: "Growth & Competency Signals", points: 20}
+  ats:      {label: "ATS Readability & Structure", points: 20}
+
+# Category weight multipliers by seniority (rescaled so the total stays 100).
+seniority:
+  entry:  {impact: 0.9, brevity: 1.1, growth: 1.0, ats: 1.0}
+  mid:    {impact: 1.0, brevity: 1.0, growth: 1.0, ats: 1.0}
+  senior: {impact: 1.1, brevity: 0.9, growth: 1.1, ats: 0.9}
+  exec:   {impact: 1.15, brevity: 0.85, growth: 1.2, ats: 0.8}
+
+impact:
+  metric_points: 15            # for the share of bullets with a verifiable number
+  metric_target: 0.6           # share of bullets with a metric that earns full credit
+  weak_opener: {each: 2, cap: 10}      # "Responsible for", "Assisted", "Helped", weak first verbs
+  repeated_opener: {max_uses: 2, each: 1, cap: 5}
+  tense: {each: 1, cap: 5}             # mixed tense, or a past role written in the present
+  thin_bullet: {min_words: 7, each: 1, cap: 5}  # too short to show action + context + result
+
+brevity:
+  page_fit: {cap: 6}           # length versus the page target (needs a rendered PDF)
+  bullets_per_role: {min: 3, max: 6, each: 1, cap: 4}   # newest role may use up to max
+  wrapped_lines: {max_lines: 2, each: 1, cap: 4}        # measured with the resume's own fonts
+  words:
+    one_page: [350, 550]
+    two_page: [700, 950]
+    senior_scale: 1.15         # ranges scale up for senior and exec
+    cap: 4
+  filler: {each: 0.5, cap: 2}
+  buzzword: {each: 0.5, cap: 2}
+  passive: {each: 0.5, cap: 2}
+  pronoun: {each: 1, cap: 3}
+  prose_block: {max_lines: 3, each: 2, cap: 2}
+
+filler_words: ["very", "really", "various", "etc", "in order to", "a variety of", "a number of",
+               "successfully", "basically", "actually", "just", "simply", "quite"]
+pronouns: ["i", "me", "my", "mine", "we", "our", "us"]
+
+growth:
+  # A signal counts when any shown line has one of its words (word forms match).
+  signals:
+    leadership:    ["led", "lead", "mentored", "managed", "supervised", "owned", "directed", "trained", "coached"]
+    teamwork:      ["collaborated", "partnered", "cross-functional", "team", "coordinated", "worked with", "alongside"]
+    communication: ["presented", "documented", "wrote", "reported", "communicated", "briefed", "explained", "authored"]
+    analytical:    ["analyzed", "investigated", "diagnosed", "measured", "evaluated", "triaged", "audited", "assessed", "modeled"]
+    initiative:    ["initiated", "proposed", "launched", "built", "automated", "created", "designed", "introduced", "started"]
+    scope:         []   # from the resume's shape: several roles, or a promotion at one company
+  weights:
+    entry:  {leadership: 0.5, teamwork: 1.0, communication: 1.0, analytical: 1.2, initiative: 1.2, scope: 0.5}
+    mid:    {leadership: 1.0, teamwork: 1.0, communication: 1.0, analytical: 1.0, initiative: 1.0, scope: 1.0}
+    senior: {leadership: 1.4, teamwork: 0.8, communication: 1.0, analytical: 0.9, initiative: 1.0, scope: 1.3}
+    exec:   {leadership: 1.6, teamwork: 0.7, communication: 1.1, analytical: 0.8, initiative: 0.9, scope: 1.5}
+
+ats:
+  critical_cap: 0.4            # the category is capped at this share on a critical failure
+  missing_contact: 6           # no email or phone in the body
+  contact_in_header: 4         # contact only in a page header or footer
+  nonstandard_heading: {each: 1, cap: 3}
+  mixed_dates: 2
+  decorative_bullets: 2
+  empty_bullet: {each: 1, cap: 2}
+  file_check: {fail: 3, warn: 1, cap: 8}   # other Layer C checks, when a PDF/docx was audited
+
+standard_headings: ["summary", "professional summary", "profile", "experience", "work experience",
+                    "professional experience", "employment", "education", "skills", "technical skills",
+                    "certifications", "certificates", "projects", "awards", "publications", "volunteering",
+                    "leadership", "activities"]
