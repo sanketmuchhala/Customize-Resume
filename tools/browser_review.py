@@ -132,6 +132,11 @@ def main(argv: list[str]) -> int:
                 page.wait_for_load_state("networkidle")
                 if not _fits(page):
                     problems.append(f"export, {label} tab: page is wider than the window")
+                if label == "Download and audit":
+                    # Layer A and Layer C cards load after the tab draws.
+                    page.wait_for_selector(".score-card .pill", timeout=30000)
+                    page.locator("details.rawtext summary").first.click()
+                    shot("export-audit", export)
 
             page.locator("#themeToggle").click()
             page.wait_for_timeout(300)

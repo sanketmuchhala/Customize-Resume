@@ -428,12 +428,24 @@ export async function render(view, runId) {
         h("div.stat", h("strong", Math.round(run.match ? run.match.score : run.fit.score)), h("span", "Match")),
         h("div.stat", h("strong", checks.length - failed, h("span.muted", { style: { fontSize: "18px" } }, ` / ${checks.length}`)),
           h("span", "Checks passed"))),
+      scoreCards(),
       h("details.card.flat.audit", { open: failed > 0 },
         h("summary.card-head", h("h3", "Audit"), h("span.spacer"),
           h("span.pill", { class: failed ? "bad" : "ok" }, failed ? `${failed} failed` : "All passed")),
         h("ul.checks", [...checks].sort((a, b) => a.passed - b.passed).map(c => h("li",
           h("span.ico", { class: c.passed ? "ok" : "bad", "aria-label": c.passed ? "Passed" : "Failed" }, c.passed ? "✓" : "✕"),
           h("div", h("div.name", CHECK_NAMES[c.check] || sentence(c.check)), c.detail && h("div.detail", c.detail)))))));
+  }
+
+  // ----- Layer A (quality, never uses the job) and Layer C (ATS parse audit): separate cards -----
+  function scoreCards() {
+    const quality = h("div.card.flat.score-card", h("p.small.muted", "Scoring resume quality…"));
+    const ats = h("div.card.flat.score-card", h("p.small.muted", "Reading the exported files…"));
+    api(`/api/runs/${runId}/quality`).then(q => { if (live()) mount(quality, ...qualityCard(q)); },
+      e => { if (live()) mount(quality, h("p.small.muted", `Quality score unavailable: ${e.message}`)); });
+    api(`/api/runs/${runId}/ats-audit`).then(a => { if (live()) mount(ats, ...atsCard(a)); },
+      e => { if (live()) mount(ats, h("p.small.muted", `ATS audit unavailable: ${e.message}`)); });
+    return h("div.stack", quality, ats);
   }
 
   mount(view,
@@ -466,4 +478,56 @@ function diffNodes(diff) {
 function sentence(key) {
   const s = key.replace(/_/g, " ");
   return s[0].toUpperCase() + s.slice(1);
+}
+
+// ---------- score cards ----------
+const PILL = { pass: "ok", warn: "warn", fail: "bad" };
+
+function qualityCard(q) {
+  const band = q.score >= 85 ? "ok" : q.score >= 80 ? "warn" : "bad";
+  const top = q.deductions.slice(0, 8);
+  return [
+    h("div.card-head", h("h3", "Resume quality"), h("span.small.muted", "Layer A · same for every job"),
+      h("span.spacer"), h("span.pill", { class: band }, `${Math.round(q.score)} / 100 · ${q.band}`)),
+    h("ul.score-cats", q.categories.map(c => h("li",
+      h("span", c.label), h("span.muted", `${c.points.toFixed(1)} / ${c.max_points.toFixed(1)}`)))),
+    top.length > 0 && h("details",
+      h("summary.small", `Biggest deductions (${q.deductions.length})`),
+      h("ul.checks", top.map(d => h("li",
+        h("span.ico", { class: d.severity === "error" ? "bad" : "warn" }, d.point_delta.toFixed(1)),
+        h("div", h("div.name", d.reason), d.fix_hint && h("div.detail", d.fix_hint)))))),
+    q.notes.length > 0 && h("p.small.muted", q.notes.join(" ")),
+  ];
+}
+
+function atsCard(a) {
+  const head = (pill) => h("div.card-head", h("h3", "ATS parse audit"),
+    h("span.small.muted", "Layer C · checks, not a percentage"), h("span.spacer"), pill);
+  if (!a.audit) return [head(h("span.pill", "Not run")), h("p.small.muted", a.detail)];
+  const reports = a.audit.reports;
+  const fmts = Object.keys(reports);
+  const texts = [];
+  if (reports.pdf) {
+    texts.push(["PDF, stream order (what a simple parser reads)", reports.pdf.raw_extracted_text]);
+    texts.push(["PDF, visual order", reports.pdf.spatial_extracted_text]);
+  }
+  if (reports.docx) texts.push([".docx, document order", reports.docx.raw_extracted_text]);
+  return [
+    head(h("span.pill", { class: PILL[a.audit.overall_status] }, a.audit.overall_status.toUpperCase())),
+    ...fmts.map(f => {
+      const r = reports[f];
+      return h("div.ats-format",
+        h("div.row", h("strong", f === "pdf" ? "PDF" : ".docx"), h("span.spacer"),
+          h("span.pill", { class: PILL[r.overall_status] }, r.findings.length ? `${r.findings.length} to review` : "Pass")),
+        r.findings.length > 0 && h("ul.checks", r.findings.map(x => h("li",
+          h("span.ico", { class: x.severity === "fail" ? "bad" : "warn" }, x.severity === "fail" ? "✕" : "!"),
+          h("div", h("div.name", x.title), h("div.detail", x.detail), h("div.detail", x.fix_hint))))));
+    }),
+    reports.docx && h("p.small.muted", "Word decides .docx page breaks when it opens the file, so page fit is checked on the PDF."),
+    h("details.rawtext",
+      h("summary.small", "Raw extracted text, side by side"),
+      h("div.rawtext-grid", texts.map(([label, text]) => h("div",
+        h("div.small.muted", label), h("pre", text || "(no text extracted)"))))),
+    h("p.small.muted", "Heuristic checks on your own files. No ATS vendor publishes a pass score, so none is shown."),
+  ];
 }
