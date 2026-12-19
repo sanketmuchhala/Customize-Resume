@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "Margins": {
+      "properties": {
+        "top_in": {
+          "default": 0.6,
+          "maximum": 1.5,
+          "minimum": 0.3,
+          "title": "Top In",
+          "type": "number"
+        },
+        "bottom_in": {
+          "default": 0.6,
+          "maximum": 1.5,
+          "minimum": 0.3,
+          "title": "Bottom In",
+          "type": "number"
+        },
+        "left_in": {
+          "default": 0.6,
+          "maximum": 1.5,
+          "minimum": 0.3,
+          "title": "Left In",
+          "type": "number"
+        },
+        "right_in": {
+          "default": 0.6,
+          "maximum": 1.5,
+          "minimum": 0.3,
+          "title": "Right In",
+          "type": "number"
+        }
+      },
+      "title": "Margins",
+      "type": "object"
+    }
+  },
+  "description": "Everything about presentation for one application. Safe defaults for old runs.",
+  "properties": {
+    "template_id": {
+      "default": "master_fidelity",
+      "enum": [
+        "master_fidelity",
+        "classic_harvard",
+        "standard_engineering",
+        "compact_high_density",
+        "structured_left_label",
+        "split_deedy"
+      ],
+      "title": "Template Id",
+      "type": "string"
+    },
+    "page_size": {
+      "default": "us-letter",
+      "enum": [
+        "us-letter",
+        "a4"
+      ],
+      "title": "Page Size",
+      "type": "string"
+    },
+    "page_target": {
+      "default": "auto",
+      "enum": [
+        1,
+        2,
+        "auto"
+      ],
+      "title": "Page Target"
+    },
+    "seniority": {
+      "default": "entry",
+      "enum": [
+        "entry",
+        "mid",
+        "senior",
+        "exec"
+      ],
+      "title": "Seniority",
+      "type": "string"
+    },
+    "locale": {
+      "default": "en",
+      "enum": [
+        "en",
+        "de",
+        "fr",
+        "ar"
+      ],
+      "title": "Locale",
+      "type": "string"
+    },
+    "font_family": {
+      "default": "Calibri",
+      "title": "Font Family",
+      "type": "string"
+    },
+    "body_font_pt": {
+      "default": 10.5,
+      "maximum": 12.0,
+      "minimum": 9.0,
+      "title": "Body Font Pt",
+      "type": "number"
+    },
+    "heading_font_pt": {
+      "default": 14.0,
+      "maximum": 18.0,
+      "minimum": 11.0,
+      "title": "Heading Font Pt",
+      "type": "number"
+    },
+    "line_height": {
+      "default": 1.25,
+      "maximum": 1.6,
+      "minimum": 1.0,
+      "title": "Line Height",
+      "type": "number"
+    },
+    "margins": {
+      "$ref": "#/$defs/Margins",
+      "default": {
+        "top_in": 0.6,
+        "bottom_in": 0.6,
+        "left_in": 0.6,
+        "right_in": 0.6
+      }
+    },
+    "section_gap_px": {
+      "default": 14.0,
+      "maximum": 32.0,
+      "minimum": 0.0,
+      "title": "Section Gap Px",
+      "type": "number"
+    },
+    "bullet_gap_px": {
+      "default": 4.0,
+      "maximum": 12.0,
+      "minimum": 0.0,
+      "title": "Bullet Gap Px",
+      "type": "number"
+    },
+    "accent_color": {
+      "default": "1F2937",
+      "pattern": "^[0-9A-Fa-f]{6}$",
+      "title": "Accent Color",
+      "type": "string"
+    },
+    "ultra_compact": {
+      "default": false,
+      "title": "Ultra Compact",
+      "type": "boolean"
+    },
+    "section_order": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Section Order",
+      "type": "array"
+    },
+    "hidden_sections": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Hidden Sections",
+      "type": "array"
+    },
+    "hidden_bullets": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Hidden Bullets",
+      "type": "array"
+    }
+  },
+  "title": "Design",
+  "type": "object"
+}
