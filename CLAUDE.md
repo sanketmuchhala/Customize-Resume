@@ -46,8 +46,18 @@ uv run tailor serve --open   # the app on http://127.0.0.1:8765/
 - `edits.py` + `history.py`: inline edits, chat proposals, undo/redo, versions.
 - `db.py`: SQLAlchemy models (skills, JD demand, jobs, versions, history) in `data/tailor.db`.
 - Config: `config/settings.toml` (paths, LLM, budget, scoring), `config/lint.toml`.
-- Work in progress (see `docs/next-phase-blueprint.md`, `docs/PROGRESS.md`): `design.py`,
-  `rubric.py` + `config/rubric.yaml`, `scoring/quality.py` (Layer A), `scoring/ats_audit.py` (Layer C).
+- Scoring (see `docs/next-phase-blueprint.md`, `docs/PROGRESS.md`):
+  - `config/rubric.yaml` is the single source for all three layers' weights, lists and thresholds.
+    It is loaded and validated by `tailor/ats_audit/rubric.py::load_rubric`; `tailor/rubric.py` adds
+    Layer A helpers on top. Layer A per-check points live in `layer_a.checks` (no weights in code).
+  - Layer C: `tailor/ats_audit/` (`audit_resume_file`) is the only PDF/.docx parser.
+    `scoring/ats_audit.py` just applies it to a run's exported files (`audit_run_dir`, `RunAudit`).
+  - Layer A: `scoring/quality.py`; a Layer C fail on a critical check, or genuinely scrambled
+    reading order (`RunAudit.scrambled`), caps ATS hygiene at `ats_parse_failure_cap_pct`.
+  - The wheel ships only `tailor/`: callers pass `rubric_path` from `Settings.config_dir`.
+  - Layer C limits to keep visible: PDF header/footer are geometric bands, .docx pagination is
+    unknown without rendering, checks are heuristics, and there is no OCR and no pass percentage.
+- `design.py`: per-run template and layout settings (`TailoredResume.design`).
 
 ## Workflow
 - Work on a branch in `.worktrees/`; one phase at a time; `pytest` + `ruff` green before each commit;

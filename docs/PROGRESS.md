@@ -326,6 +326,24 @@ Each phase stops for review before the next.
 - Not done (by design): spelling check (needs a dictionary dependency); Layer A's ATS category uses the latest
   Layer C audit only after an export.
 
+## Integration on main: codex/ats-audit + feature/next-phase
+- [x] Merged `codex/ats-audit` (standalone Layer C `tailor/ats_audit/`, `config/rubric.yaml`), then `feature/next-phase`
+- [x] Codex's `config/rubric.yaml` kept as the source of truth; Layer A's per-check points added as `layer_a.checks`
+- [x] Layer A reads category weights, seniority profiles, word lists, thresholds, heading names and date formats
+      from the rubric; my own Layer C parser replaced by an adapter over `audit_resume_file`
+- [x] Layer C critical fails (and genuinely scrambled reading order) cap ATS hygiene at 40%
+- [x] UI: separate Layer A and Layer C cards on Download and audit, with raw extracted text side by side
+- [x] Tests: `tests/test_ats_audit.py` (integration), `tests/test_scoring_integration.py` (export end to end,
+      JD invariance through the API, rubric.yaml drives Layer A); `CODEX_INTEGRATION_NOTES.md` handled and removed
+
+### Integration log
+- Codex's 13 PDF tests that were skipped (no pdfminer/pdfplumber in its sandbox) now run and pass.
+- Column checks: right-aligned dates on one-column rows trip the gutter heuristic, so Layer A caps only when text is
+  lost or rows are read across columns (`RunAudit.scrambled`, from structured `metadata["column_order"]`).
+- Layer A on the real master moved from 86 to 83 with Codex's weights and lists (entry profile weights impact 0.9).
+- The synthetic fixture keeps contact in the Word header, so its exported .docx fails `contact_in_body`; a body-contact
+  variant (`build(..., contact_in_header=False)`) exports with no Layer C fails.
+
 ## Phase 2: Templates 1-4, Letter/A4, Stages 0-1, DOCX builder
 - [ ] Not started
 
