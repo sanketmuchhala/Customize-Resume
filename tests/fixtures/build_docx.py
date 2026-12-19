@@ -123,7 +123,8 @@ def _bullet(doc, text, *, first=False, last=False):
     return p
 
 
-def build(path: Path, resume: FakeResume | None = None, *, extra_projects: int = 0) -> Path:
+def build(path: Path, resume: FakeResume | None = None, *, extra_projects: int = 0,
+          contact_in_header: bool = True) -> Path:
     resume = resume or default_resume()
     doc = Document()
     sec = doc.sections[0]
@@ -131,12 +132,14 @@ def build(path: Path, resume: FakeResume | None = None, *, extra_projects: int =
     for side in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
         setattr(sec, side, Pt(36))
 
-    # Name and contact in the page header.
-    header = sec.header
-    hp = header.paragraphs[0]
+    # Name and contact in the page header (default), or as the first body paragraphs.
+    if contact_in_header:
+        hp = sec.header.paragraphs[0]
+    else:
+        hp = doc.paragraphs[0] if doc.paragraphs else doc.add_paragraph()
     hp.alignment = WD_ALIGN_PARAGRAPH.CENTER
     _run(hp, resume.name, bold=True, size=16)
-    cp = header.add_paragraph()
+    cp = sec.header.add_paragraph() if contact_in_header else doc.add_paragraph()
     cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
     _run(cp, resume.contact)
     _hyperlink(cp, resume.link_label, resume.link_target)
