@@ -247,20 +247,21 @@ def cmd_score(args) -> int:
 
     s = load_settings()
     store = Store(s.master_json, s.runs_dir)
+    rubric_path = s.config_dir / "rubric.yaml"
     start = time.perf_counter()
     if args.run:
         t, m, d = store.load_run(args.run)
-        audit = audit_run_dir(d, list(m.order.headings.values()))
+        audit = audit_run_dir(d, rubric_path)
         q = score_run(t, m, s.lint_rules(), s.rubric(), audit)
     else:
         m = store.load_master()
         pdf = Path(args.pdf) if args.pdf else None
         docx = Path(args.docx) if args.docx else None
-        audit = audit_files(pdf, docx, known_headings=list(m.order.headings.values())) if (pdf or docx) else None
+        audit = audit_files(pdf, docx, rubric_path) if (pdf or docx) else None
         q = score_master(m, s.lint_rules(), s.rubric(), ats=audit)
     took = time.perf_counter() - start
     if args.json:
-        print(json.dumps({"quality": q.model_dump(), "ats_audit": audit.model_dump() if audit else None},
+        print(json.dumps({"quality": q.model_dump(), "ats_audit": audit.to_dict() if audit else None},
                          indent=2))
         return 0
     print(f"Resume quality: {q.score:.0f}/100 ({q.band}), seniority {q.seniority}, {took * 1000:.0f} ms")
@@ -276,11 +277,12 @@ def cmd_score(args) -> int:
             if d.fix_hint:
                 print(f"       fix: {d.fix_hint}")
     if audit is not None:
-        n = audit.counts()
-        print(f"ATS parse audit: {n['pass']} pass, {n['warn']} warn, {n['fail']} fail (no overall percentage)")
-        for c in audit.checks:
-            if c.status != "pass":
-                print(f"  {c.status.upper()} {c.label}: {c.detail}")
+        print(f"ATS parse audit (Layer C): {audit.overall_status.upper()} (checks, not a percentage)")
+        for fmt, r in audit.reports.items():
+            print(f"  {fmt.upper()}: {r.overall_status.upper()}, {len(r.findings)} finding(s)")
+            for f in r.findings:
+                print(f"    {f.severity.upper()} {f.title}: {f.detail}")
+                print(f"       fix: {f.fix_hint}")
     else:
         print("ATS parse audit: not run (pass --pdf/--docx, or --run after an export).")
     return 0

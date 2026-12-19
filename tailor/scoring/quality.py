@@ -18,15 +18,16 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from tailor.ats_audit.checks import STANDARD_BULLETS, date_styles, heading_key, section_names
 from tailor.design import Design
 from tailor.models import Contact, MasterResume, TailoredResume
-from tailor.rubric import Rubric
-from tailor.scoring.ats_audit import DATE_KINDS, DECORATIVE_BULLETS, AtsAudit
+from tailor.rubric import LABELS, Rubric
+from tailor.scoring.ats_audit import RunAudit
 from tailor.validate.facts import _is_year, extract_numbers
 from tailor.validate.lint import LintRules, _phrase_re, _stem, first_verb, lint_bullet
 
 Kind = Literal["summary", "role", "project", "education"]
-CategoryKey = Literal["impact", "brevity", "growth", "ats"]
+CategoryKey = Literal["impact", "brevity_style", "growth_competency", "ats_hygiene"]
 
 METRIC_HINT = ("If you know a real number for this line (how many, how often, how much time or money, "
                "what scale), add it. If you do not know one, leave the line as it is: never estimate.")
@@ -188,7 +189,7 @@ class _Tally:
         return out
 
 
-def score_quality(view: ResumeView, rules: LintRules, rubric: Rubric, ats: AtsAudit | None = None) -> QualityScore:
+def score_quality(view: ResumeView, rules: LintRules, rubric: Rubric, ats: RunAudit | None = None) -> QualityScore:
     tally = _Tally()
     notes: dict[str, list[str]] = defaultdict(list)
     seniority = view.design.seniority
@@ -202,20 +203,20 @@ def score_quality(view: ResumeView, rules: LintRules, rubric: Rubric, ats: AtsAu
     points = rubric.category_points(seniority)
     categories, deductions = [], []
     for key in Rubric.CATEGORIES:
-        base = float(rubric["categories"][key]["points"])
+        base = rubric.base_points(key)
         scale = points[key] / base  # rubric points -> 0-100 points for this seniority
         items = [d.model_copy(update={"point_delta": round(d.point_delta * scale, 2)}) for d in tally.capped(key)]
         lost = -sum(d.point_delta for d in items)
         got = max(0.0, points[key] - lost)
-        if key == "ats" and critical:
-            ceiling = points[key] * float(rubric["ats"]["critical_cap"])
+        if key == "ats_hygiene" and critical:
+            ceiling = points[key] * rubric.critical_cap
             if got > ceiling:
-                items.append(Deduction(check_id="ats_critical_cap", category="ats", severity="error",
+                items.append(Deduction(check_id="ats_critical_cap", category="ats_hygiene", severity="error",
                                        point_delta=round(ceiling - got, 2),
                                        reason="Capped: " + "; ".join(critical),
                                        fix_hint="Fix the red ATS items first; an ATS may not read this file."))
                 got = ceiling
-        categories.append(CategoryScore(key=key, label=rubric["categories"][key]["label"],
+        categories.append(CategoryScore(key=key, label=LABELS[key],
                                         points=round(got, 1), max_points=round(points[key], 1),
                                         notes=notes.get(key, [])))
         deductions += items
@@ -237,7 +238,7 @@ def _is_current(dates: str | None) -> bool:
 
 def _impact(view: ResumeView, work: list[ViewBullet], rules: LintRules, rubric: Rubric, tally: _Tally,
             notes: dict) -> None:
-    cfg = rubric["impact"]
+    cfg = rubric.checks("impact")
     if not work:
         notes["impact"].append("No experience or project lines to score.")
         return
@@ -257,12 +258,13 @@ def _impact(view: ResumeView, work: list[ViewBullet], rules: LintRules, rubric: 
 
     # Weak or duty openers.
     w = cfg["weak_opener"]
+    openers = [(re.compile(r"\W*" + re.escape(o) + r"\b", re.I), o) for o in rubric.lists["weak_duty_openers"]]
     for b in work:
-        codes = {i.code: i for i in lint_bullet(b.text, rules, b.id)}
-        hit = codes.get("weak_verb") or (codes.get("banned_phrase") if re.match(
-            r"\W*(responsible|assisted|helped|worked|duties|tasked)\b", b.text, re.I) else None)
-        if hit:
-            tally.add("impact", "weak_opener", w["each"], hit.message,
+        duty = next((o for rx, o in openers if rx.match(b.text)), None)
+        weak = next((i for i in lint_bullet(b.text, rules, b.id) if i.code == "weak_verb"), None)
+        message = f'Starts with a duty, not an action ("{duty}").' if duty else weak.message if weak else None
+        if message:
+            tally.add("impact", "weak_opener", w["each"], message,
                       "Start with the action you took, such as Built, Triaged, Configured or Wrote.", b.id,
                       cap=w["cap"])
 
@@ -274,7 +276,7 @@ def _impact(view: ResumeView, work: list[ViewBullet], rules: LintRules, rubric: 
         if not v:
             continue
         seen[v] += 1
-        if seen[v] > r["max_uses"]:
+        if seen[v] > int(rubric.thresholds["max_verb_repeats"]):
             tally.add("impact", "repeated_opener", r["each"], f'"{v.title()}" starts {seen[v]} lines.',
                       "Use a verb that says what was different about this piece of work.", b.id, cap=r["cap"])
 
@@ -315,13 +317,14 @@ def _target_pages(view: ResumeView) -> int:
 
 def _brevity(view: ResumeView, work: list[ViewBullet], rules: LintRules, rubric: Rubric, tally: _Tally,
              notes: dict) -> None:
-    cfg = rubric["brevity"]
+    cfg = rubric.checks("brevity_style")
+    th = rubric.thresholds
     pages = _target_pages(view)
 
     # Page fill versus the target.
     cap = float(cfg["page_fit"]["cap"])
     if view.page_fill is None:
-        notes["brevity"].append("Page fill not measured yet: export to include it.")
+        notes["brevity_style"].append("Page fill not measured yet: export to include it.")
     else:
         f = view.page_fill
         bands = [(0.88, 1.0)] if pages == 1 else [(1.70, 2.0)]
@@ -332,19 +335,20 @@ def _brevity(view: ResumeView, work: list[ViewBullet], rules: LintRules, rubric:
             where = ("a little onto page 2" if 1.0 < f <= 1.35 else "leaves page 2 half empty" if 1.35 < f <= 1.55
                      else "short of a full page" if f < 0.88 else "longer than the target" if f > 2.0
                      else "between one and two full pages")
-            tally.add("brevity", "page_fit", min(cap, cap * d / 0.5), f"Length is {f:.2f} pages: {where}.",
+            tally.add("brevity_style", "page_fit", min(cap, cap * d / 0.5), f"Length is {f:.2f} pages: {where}.",
                       "Use the page target and fit tools; hide or restore lines with the tick boxes.",
                       severity="warning")
 
     # Lines per role.
     b = cfg["bullets_per_role"]
+    lo_b, hi_b = int(th["bullets_per_role_min"]), int(th["bullets_per_role_max"])
     per_role = Counter(x.parent_id for x in work if x.kind == "role")
     for r in view.roles:
         n = per_role.get(r.id, 0)
-        if n < b["min"] or n > b["max"]:
-            tally.add("brevity", "bullets_per_role", b["each"],
-                      f"{r.title}, {r.company} has {n} lines ({b['min']} to {b['max']} reads best).",
-                      "Add a line from your master or hide the weakest one." if n < b["min"]
+        if n < lo_b or n > hi_b:
+            tally.add("brevity_style", "bullets_per_role", b["each"],
+                      f"{r.title}, {r.company} has {n} lines ({lo_b} to {hi_b} reads best).",
+                      "Add a line from your master or hide the weakest one." if n < lo_b
                       else "Hide the least relevant line for this application.", cap=b["cap"], severity="info")
 
     # Wrapped lines.
@@ -354,143 +358,159 @@ def _brevity(view: ResumeView, work: list[ViewBullet], rules: LintRules, rubric:
         if x.lines is None:
             unmeasured += 1
         elif x.lines > wl["max_lines"]:
-            tally.add("brevity", "wrapped_lines", wl["each"], f"Wraps to {x.lines} lines.",
+            tally.add("brevity_style", "wrapped_lines", wl["each"], f"Wraps to {x.lines} lines.",
                       "Cut filler words; keep every number, tool and result.", x.id, cap=wl["cap"])
     if work and unmeasured == len(work):
-        notes["brevity"].append("Line wrapping not measured (needs the resume's font files).")
+        notes["brevity_style"].append("Line wrapping not measured (needs the resume's font files).")
 
     # Word count.
-    wc = cfg["words"]
+    wc = cfg["word_count"]
     words = sum(len(x.text.split()) for x in view.bullets)
-    lo, hi = wc["one_page"] if pages == 1 else wc["two_page"]
+    lo, hi = th["word_targets"]["one_page"] if pages == 1 else th["word_targets"]["two_page"]
     if view.design.seniority in ("senior", "exec"):
         lo, hi = lo * wc["senior_scale"], hi * wc["senior_scale"]
     frac = (lo - words) / lo if words < lo else (words - hi) / hi if words > hi else 0.0
     if frac > 0:
-        tally.add("brevity", "word_count", min(float(wc["cap"]), wc["cap"] * frac * 2.5),
+        tally.add("brevity_style", "word_count", min(float(wc["cap"]), wc["cap"] * frac * 2.5),
                   f"{words} words in lines; {lo:.0f} to {hi:.0f} suits {pages} page(s).",
                   "Restore lines from your master." if words < lo else "Shorten or hide the least relevant lines.",
                   severity="info")
-    notes["brevity"].append(f"{words} words in lines (aim {lo:.0f} to {hi:.0f} for {pages} page(s)).")
+    notes["brevity_style"].append(f"{words} words in lines (aim {lo:.0f} to {hi:.0f} for {pages} page(s)).")
 
     # Filler, buzzwords, passive voice, pronouns.
-    filler = [(_phrase_re(f), f) for f in rubric.get("filler_words", [])]
-    pronouns = set(rubric.get("pronouns", []))
+    filler = [(_phrase_re(f), f) for f in rubric.lists["filler_words"]]
+    buzz = [(_phrase_re(f), f) for f in rubric.lists["cliches_buzzwords"]]
+    pronouns = {p.lower() for p in rubric.lists["personal_pronouns"]}
     for x in view.bullets:
         for rx, word in filler:
             if rx.search(x.text):
-                tally.add("brevity", "filler", cfg["filler"]["each"], f'Filler: "{word}".',
+                tally.add("brevity_style", "filler", cfg["filler"]["each"], f'Filler: "{word}".',
                           "Delete it; the line says the same without it.", x.id, cap=cfg["filler"]["cap"],
                           severity="info")
-        for i in lint_bullet(x.text, rules, x.id):
-            if i.code == "buzzword":
-                tally.add("brevity", "buzzword", cfg["buzzword"]["each"], i.message,
-                          "Replace it with what you actually did.", x.id, cap=cfg["buzzword"]["cap"],
-                          severity="info")
+        cliches = [f'Cliche: "{word}".' for rx, word in buzz if rx.search(x.text)]
+        cliches += [i.message for i in lint_bullet(x.text, rules, x.id) if i.code == "buzzword"]
+        for message in dict.fromkeys(cliches):
+            tally.add("brevity_style", "buzzword", cfg["buzzword"]["each"], message,
+                      "Replace it with what you actually did.", x.id, cap=cfg["buzzword"]["cap"],
+                      severity="info")
         if m := _PASSIVE.search(x.text):
-            tally.add("brevity", "passive", cfg["passive"]["each"], f'Passive voice: "{m.group(0)}".',
+            tally.add("brevity_style", "passive", cfg["passive"]["each"], f'Passive voice: "{m.group(0)}".',
                       "Say who did it: start with your action.", x.id, cap=cfg["passive"]["cap"], severity="info")
         found = [w for w in re.findall(r"[A-Za-z]+", x.text) if (w == "I" or (w.islower() and w in pronouns))]
         if found:
-            tally.add("brevity", "pronoun", cfg["pronoun"]["each"], f'Personal pronoun: "{found[0]}".',
+            tally.add("brevity_style", "pronoun", cfg["pronoun"]["each"], f'Personal pronoun: "{found[0]}".',
                       "Resumes drop I, me, my and we: start with the verb.", x.id, cap=cfg["pronoun"]["cap"])
 
     # Long prose blocks (usually the summary).
     pb = cfg["prose_block"]
     for x in view.bullets:
-        long_ = x.lines > pb["max_lines"] if x.lines is not None else len(x.text.split()) > 60
+        max_lines = int(th["max_prose_lines"])
+        long_ = x.lines > max_lines if x.lines is not None else len(x.text.split()) > 20 * max_lines
         if long_:
-            tally.add("brevity", "prose_block", pb["each"], "A block of more than 3 lines is skimmed past.",
+            tally.add("brevity_style", "prose_block", pb["each"],
+                      f"A block of more than {max_lines} lines is skimmed past.",
                       "Split it, or keep the two strongest sentences.", x.id, cap=pb["cap"])
 
 
 def _growth(view: ResumeView, rubric: Rubric, tally: _Tally, notes: dict) -> None:
-    cfg = rubric["growth"]
-    weights = cfg["weights"].get(view.design.seniority) or cfg["weights"]["mid"]
-    total_w = sum(weights.values()) or 1.0
-    base = float(rubric["categories"]["growth"]["points"])
+    profile = rubric.profile(view.design.seniority)
+    scope_mult = rubric.checks("growth_competency")["scope_multipliers"]
+    signals = dict(rubric.lists["competency_signals"]) | {"scope": []}
+    weights = dict(profile["competency_multipliers"]) | {
+        "scope": float(scope_mult.get(view.design.seniority, scope_mult.get("mid", 1.0)))}
+    total_w = sum(float(weights.get(n, 1.0)) for n in signals) or 1.0
+    base = rubric.base_points("growth_competency")
     text = " ".join(b.text for b in view.bullets).lower()
     stems = {_stem(w) for w in re.findall(r"[a-z][a-z-]*", text)}
     found, missing = [], []
-    for name, words in cfg["signals"].items():
+    for name, words in signals.items():
         if name == "scope":
             companies = Counter(r.company.lower() for r in view.roles)
             ok = len(view.roles) >= 2 or any(n >= 2 for n in companies.values())
         else:
-            ok = any((_stem(w) in stems) if " " not in w else (w in text) for w in words)
+            ok = any((_stem(w.lower()) in stems) if " " not in w else (w.lower() in text) for w in words)
         (found if ok else missing).append(name)
         if not ok:
             pts = base * float(weights.get(name, 1.0)) / total_w
             hint = ("Show more than one role or a promotion, if you have one." if name == "scope" else
                     f"If you did this, say so in a line you already have (for example: {', '.join(words[:3])}). "
                     f"Never add something you did not do.")
-            tally.add("growth", f"signal_{name}", pts, f"No sign of {name}.", hint, severity="info")
-    notes["growth"].append(f"Shown: {', '.join(found) or 'none'}.")
+            tally.add("growth_competency", f"signal_{name}", pts, f"No sign of {name}.", hint, severity="info")
+    notes["growth_competency"].append(f"Shown: {', '.join(found) or 'none'}.")
 
 
-def _ats(view: ResumeView, rubric: Rubric, ats: AtsAudit | None, tally: _Tally, notes: dict) -> list[str]:
-    cfg = rubric["ats"]
+def _ats(view: ResumeView, rubric: Rubric, ats: RunAudit | None, tally: _Tally, notes: dict) -> list[str]:
+    """Content-side hygiene from the view, plus Layer C findings on the exported files.
+
+    Layer C (tailor.ats_audit) is the only file parser. Findings whose check_id is
+    listed in layer_a.checks.ats_hygiene.critical_findings cap this category when
+    they fail; column_order_integrity caps it only when text is actually scrambled
+    (RunAudit.scrambled), otherwise it is an ordinary warning deduction.
+    """
+    cfg = rubric.checks("ats_hygiene")
     critical: list[str] = []
 
     c = view.contact
     if not c.email and not c.phone:
-        tally.add("ats", "missing_contact", cfg["missing_contact"], "No email or phone number.",
+        tally.add("ats_hygiene", "missing_contact", cfg["missing_contact"], "No email or phone number.",
                   "Add the email and phone you use for applications.", severity="error")
         critical.append("no contact details")
     elif not c.email or not c.phone:
-        tally.add("ats", "missing_contact", cfg["missing_contact"] / 2,
+        tally.add("ats_hygiene", "missing_contact", cfg["missing_contact"] / 2,
                   f"No {'email' if not c.email else 'phone number'}.", "Add it to the contact line.")
 
-    std = {re.sub(r"[^a-z& ]", "", s.lower()).strip() for s in rubric.get("standard_headings", [])}
+    std = section_names(rubric.layer_c) | {heading_key(h) for h in cfg["extra_standard_headings"]}
     nh = cfg["nonstandard_heading"]
     for h in view.headings:
-        if re.sub(r"[^a-z& ]", "", h.lower()).strip() not in std:
-            tally.add("ats", "nonstandard_heading", nh["each"], f'Heading "{h}" is not a standard one.',
+        if heading_key(h) not in std:
+            tally.add("ats_hygiene", "nonstandard_heading", nh["each"], f'Heading "{h}" is not a standard one.',
                       "Use Summary, Work Experience, Education, Skills or Certifications.", cap=nh["cap"],
                       severity="info")
 
-    dated = " ".join([r.dates or "" for r in view.roles] + view.other_dates)
-    kinds = [k for k, rx in DATE_KINDS.items() if rx.search(dated)]
-    if len(kinds) > 1:
-        tally.add("ats", "mixed_dates", cfg["mixed_dates"], "Dates use more than one format: " + ", ".join(kinds),
+    dated = "\n".join([r.dates or "" for r in view.roles] + view.other_dates)
+    styles = date_styles(dated, rubric.layer_c["accepted_date_formats"])
+    if len(styles) > 1:
+        examples = "; ".join(f"{k}: {v[0]}" for k, v in sorted(styles.items()))
+        tally.add("ats_hygiene", "mixed_dates", cfg["mixed_dates"], "Dates use more than one format: " + examples,
                   "Write every date the same way, such as Jan 2024 - Mar 2025.")
 
-    if view.bullet_glyph in DECORATIVE_BULLETS:
-        tally.add("ats", "decorative_bullets", cfg["decorative_bullets"],
+    if view.bullet_glyph.strip() and view.bullet_glyph.strip() not in STANDARD_BULLETS:
+        tally.add("ats_hygiene", "decorative_bullets", cfg["decorative_bullets"],
                   f'Bullet symbol "{view.bullet_glyph}" may be dropped or garbled.', "Use a plain round bullet.")
     eb = cfg["empty_bullet"]
     for b in view.bullets:
         if not b.text.strip():
-            tally.add("ats", "empty_bullet", eb["each"], "Empty line.", "Remove it.", b.id, cap=eb["cap"])
+            tally.add("ats_hygiene", "empty_bullet", eb["each"], "Empty line.", "Remove it.", b.id, cap=eb["cap"])
 
-    if ats is None:
-        notes["ats"].append("File checks not run yet (export, then run the ATS audit).")
+    if ats is None or not ats.reports:
+        notes["ats_hygiene"].append("File checks not run yet (export, then run the ATS audit).")
         return critical
-    fc = cfg["file_check"]
-    covered = {"section_headings", "date_format", "bullet_glyphs", "empty_bullets"}
-    for chk in ats.checks:
-        if chk.status == "pass" or chk.id in covered:
+    fc = cfg["file_finding"]
+    crit_ids = set(cfg["critical_findings"])
+    # The view already scores these from content; do not count them twice.
+    covered = {"standard_section_headings", "date_format_consistency", "bullet_hygiene"}
+    for fmt, f in ats.findings():
+        if f.check_id in covered:
             continue
-        pts = fc["fail"] if chk.status == "fail" else fc["warn"]
-        tally.add("ats", f"file_{chk.id}", pts, f"{chk.label}: {chk.detail}", "See the ATS audit card.",
-                  severity="error" if chk.status == "fail" else "warning", cap=fc["cap"])
-        if chk.critical and chk.status == "fail":
-            critical.append(chk.label.lower())
-    if any(c.id == "docx_contact_in_header" and c.status == "fail" for c in ats.checks):
-        tally.add("ats", "contact_in_header", cfg["contact_in_header"],
-                  "Contact details sit only in the page header or footer.",
-                  "Move them into the body of page 1.", severity="error")
-        critical.append("contact only in header")
-    return critical
+        tally.add("ats_hygiene", f"file_{f.check_id}", fc[f.severity], f"{fmt.upper()}: {f.title}. {f.detail}",
+                  f.fix_hint, severity="error" if f.severity == "fail" else "warning", cap=fc["cap"])
+        if f.check_id == "column_order_integrity":
+            if f.check_id in crit_ids and ats.scrambled(fmt):
+                critical.append(f"{fmt.upper()}: reading order is scrambled")
+        elif f.check_id in crit_ids and f.severity == "fail":
+            critical.append(f"{fmt.upper()}: {f.title.lower()}")
+    notes["ats_hygiene"].append("File checks: " + ", ".join(
+        f"{fmt.upper()} {r.overall_status}" for fmt, r in ats.reports.items()) + ".")
+    return list(dict.fromkeys(critical))
 
 
 # ---------- convenience ----------
 
 def score_run(t: TailoredResume, master: MasterResume, rules: LintRules, rubric: Rubric,
-              ats: AtsAudit | None = None) -> QualityScore:
+              ats: RunAudit | None = None) -> QualityScore:
     return score_quality(view_from_tailored(t, master), rules, rubric, ats)
 
 
 def score_master(master: MasterResume, rules: LintRules, rubric: Rubric, design: Design | None = None,
-                 ats: AtsAudit | None = None) -> QualityScore:
+                 ats: RunAudit | None = None) -> QualityScore:
     return score_quality(view_from_master(master, design), rules, rubric, ats)

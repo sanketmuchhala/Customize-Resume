@@ -94,7 +94,7 @@ def _only_date(words: list[dict], config: dict) -> bool:
 
 
 def _column_check(spatial: list[dict], flow: list[dict], raw: str, width: float,
-                  page: int, config: dict) -> AuditFinding | None:
+                  page: int, config: dict, stats: list | None = None) -> AuditFinding | None:
     rows = _word_rows(spatial)
     gaps = []
     for row in rows:
@@ -162,6 +162,11 @@ def _column_check(spatial: list[dict], flow: list[dict], raw: str, width: float,
                         for left, right in zip(flow, flow[1:]))
     spatial_order = [(word["text"], round(word["x0"], 1), round(word["top"], 1)) for word in spatial]
     flow_order = [(word["text"], round(word["x0"], 1), round(word["top"], 1)) for word in flow]
+    if stats is not None:
+        # The same evidence as the finding's prose, structured for callers (Layer A's cap).
+        stats.append({"page": page, "parallel_rows": parallel_rows, "row_jumps": row_jumps,
+                      "column_resets": column_resets, "order_differs": spatial_order != flow_order,
+                      "missing_from_flow": missing_flow, "missing_from_stream": missing_raw})
     return AuditFinding(
         "column_order_integrity", "warn", "Column/sidebar reading order needs review",
         f"Page {page}: {parallel_rows} text rows support a column gutter; "
@@ -239,7 +244,8 @@ def extract_pdf(path: Path, config: dict) -> Extraction:
                         bottom=bottom, region=region,
                         heading_candidate=(bottom - top) > body_size * 1.15 if body_size else False,
                     ))
-            finding = _column_check(spatial, flow, raw_pages[index], page.width, index + 1, config)
+            finding = _column_check(spatial, flow, raw_pages[index], page.width, index + 1, config,
+                                    result.metadata.setdefault("column_order", []))
             if finding:
                 result.findings.append(finding)
         result.metadata["page_count"] = len(document.pages)

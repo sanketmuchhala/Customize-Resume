@@ -66,6 +66,7 @@ def run_checks(s: Settings, *, fonts: bool = True) -> list[Check]:
     checks.append(Check("pdftoppm (Poppler)", bool(p),
                         p or "Not found. Only needed for `tailor golden` and the golden test.", fatal=False))
     checks.append(_pdf_text_check())
+    checks.append(_rubric_check(s))
     checks.append(_chromium_check())
     return checks
 
@@ -79,6 +80,17 @@ def _pdf_text_check() -> Check:
         return Check("PDF text readers", False, f"{e.name} is missing. Run `uv sync`. The ATS audit needs it.",
                      fatal=False)
     return Check("PDF text readers", True, "pdfminer.six and pdfplumber (ATS audit)")
+
+
+def _rubric_check(s: Settings) -> Check:
+    """config/rubric.yaml drives Layer A and Layer C; a bad edit should show up here."""
+    from tailor.rubric import RubricError
+
+    try:
+        s.rubric()
+    except (RubricError, OSError) as e:
+        return Check("Scoring rubric", False, f"config/rubric.yaml: {e}", fatal=False)
+    return Check("Scoring rubric", True, "config/rubric.yaml (Layer A weights, Layer C checks)")
 
 
 def _chromium_check() -> Check:

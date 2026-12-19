@@ -580,11 +580,11 @@ def create_app(settings: Settings | None = None,
         """Layer C: Pass/Warn/Fail checks on the exported files, with the raw text a parser sees."""
         from tailor.scoring.ats_audit import audit_run_dir
 
-        _, m, d = load(run_id)
-        audit = audit_run_dir(d, list(m.order.headings.values()))
+        _, _, d = load(run_id)
+        audit = audit_run_dir(d, settings.config_dir / "rubric.yaml")
         if audit is None:
             return {"audit": None, "detail": "Export first: the audit reads the exported PDF and .docx."}
-        return {"audit": audit, "counts": audit.counts()}
+        return {"audit": audit.to_dict()}
 
     @app.get("/api/runs/{run_id}/quality")
     def quality(run_id: str):
@@ -593,7 +593,7 @@ def create_app(settings: Settings | None = None,
         from tailor.scoring.quality import score_run
 
         t, m, d = load(run_id)
-        audit = audit_run_dir(d, list(m.order.headings.values()))
+        audit = audit_run_dir(d, settings.config_dir / "rubric.yaml")
         return score_run(t, m, settings.lint_rules(), settings.rubric(), audit)
 
     @app.post("/api/runs/{run_id}/chat")

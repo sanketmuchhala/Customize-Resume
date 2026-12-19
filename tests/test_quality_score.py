@@ -8,11 +8,12 @@ import time
 import pytest
 
 from tailor import ROOT
+from tailor.ats_audit import ATSAuditReport, AuditFinding
 from tailor.config import load_settings
 from tailor.design import Design, json_schema, recommend_pages
 from tailor.models import TailoredResume
 from tailor.rubric import Rubric, RubricError
-from tailor.scoring.ats_audit import AtsAudit, AtsCheck
+from tailor.scoring.ats_audit import RunAudit
 from tailor.scoring.quality import ResumeView, score_master, score_quality, score_run, view_from_tailored
 from tests.fixtures.resumes import STRONG, WEAK, jd, master, tailored
 
@@ -30,7 +31,7 @@ def test_rubric_rescales_to_100_for_every_seniority():
     assert RUBRIC.band(92) == "Exceptional" and RUBRIC.band(86) == "Strong"
     assert RUBRIC.band(80) == "Solid" and RUBRIC.band(79.9) == "Needs Work"
     with pytest.raises(RubricError):
-        Rubric({"bands": {}})
+        Rubric({"layer_a": {"bands": {}}})
 
 
 def test_strong_resume_scores_high_and_weak_one_low():
@@ -80,8 +81,8 @@ def test_mixed_date_formats_and_missing_contact():
     q = score_master(master(dates="06/2023 - Present", second_dates="Jan 2021 - Apr 2023"), RULES, RUBRIC)
     assert checks(q, "mixed_dates")
     none = score_master(master(email=None, phone=None), RULES, RUBRIC)
-    cap = RUBRIC.category_points("entry")["ats"] * RUBRIC["ats"]["critical_cap"]
-    assert next(c for c in none.categories if c.key == "ats").points <= cap + 0.05
+    cap = RUBRIC.category_points("entry")["ats_hygiene"] * RUBRIC.critical_cap
+    assert next(c for c in none.categories if c.key == "ats_hygiene").points <= cap + 0.05
 
 
 def test_nonstandard_heading_is_flagged():
@@ -90,11 +91,11 @@ def test_nonstandard_heading_is_flagged():
 
 
 def test_critical_ats_failure_caps_the_ats_category():
-    audit = AtsAudit(checks=[AtsCheck(id="reading_order", label="Reading order", status="fail",
-                                      detail="columns", critical=True)])
+    finding = AuditFinding("selectable_text", "fail", "No extractable text", "image only", "Export text.")
+    audit = RunAudit({"pdf": ATSAuditReport("fail", [finding], "")})
     q = score_master(master(), RULES, RUBRIC, ats=audit)
-    ats = next(c for c in q.categories if c.key == "ats")
-    assert ats.points <= RUBRIC.category_points("entry")["ats"] * RUBRIC["ats"]["critical_cap"] + 0.05
+    ats = next(c for c in q.categories if c.key == "ats_hygiene")
+    assert ats.points <= RUBRIC.category_points("entry")["ats_hygiene"] * RUBRIC.critical_cap + 0.05
     assert checks(q, "ats_critical_cap")
 
 

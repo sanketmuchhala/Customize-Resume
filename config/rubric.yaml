@@ -106,7 +106,9 @@ layer_a:
       empty_bullet: {each: 1, cap: 2}
       # Layer C findings on the exported file (tailor/ats_audit).
       file_finding: {fail: 3, warn: 1, cap: 8}
-      # These Layer C findings cap ATS hygiene at ats_parse_failure_cap_pct.
+      # These Layer C findings cap ATS hygiene at ats_parse_failure_cap_pct when
+      # they fail. column_order_integrity caps only when text is lost or read across
+      # columns (a sidebar read column by column, or right-aligned dates, does not).
       critical_findings: [selectable_text, contact_in_body, column_order_integrity,
                           extraction_error, file_readable, file_type, file_size_limit]
       # Common optional sections Layer A accepts besides layer_c.standard_section_headings.
