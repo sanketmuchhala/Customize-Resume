@@ -319,6 +319,7 @@ Each phase stops for review before the next.
 - [x] Tests: `tests/test_quality_score.py`, `tests/test_ats_audit.py`, API test; <1s re-score, no LLM or network, JD invariance
 
 ### Phase 1 log
+- Full summary of every change: [`phase-1-changes.md`](phase-1-changes.md).
 - Baseline before any change: 257 passed, 11 failed, 12 skipped. All 11 failures are environmental: the synthetic
   test resumes use Calibri, and this machine has only Carlito, so the font check refuses to render.
 - After Phase 1: 283 passed, the same 11 failed, 12 skipped; ruff clean. Layer A on the real master: 9 ms.
