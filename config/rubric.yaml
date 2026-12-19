@@ -1,0 +1,165 @@
+# Transparent, editable heuristic defaults. These are not proprietary vendor
+# constants, hiring predictions, or a universal ATS passing percentage.
+# Layer A must never depend on a JD; Layer B must never change Layer A.
+schema_version: 1
+
+layer_a:
+  bands: {exceptional: 90, strong: 85, solid: 80, needs_work: 0}
+  category_weights: {impact: 35, brevity_style: 25, growth_competency: 20, ats_hygiene: 20}
+  # A severe parse failure caps only ATS hygiene at 40% of its available points.
+  ats_parse_failure_cap_pct: 40
+  # Multiply base category weights, then normalize back to 100 points.
+  # Competency multipliers refine signals within growth_competency; they are
+  # not additional points. All profiles are proposed calibration starting points.
+  seniority_profiles:
+    entry:
+      category_multipliers: {impact: 0.9, brevity_style: 1.0, growth_competency: 1.1, ats_hygiene: 1.0}
+      competency_multipliers: {leadership: 0.7, teamwork: 1.2, communication: 1.0, analytical: 1.2, initiative: 1.2}
+      accept_project_and_coursework_evidence: true
+    mid:
+      category_multipliers: {impact: 1.0, brevity_style: 1.0, growth_competency: 1.0, ats_hygiene: 1.0}
+      competency_multipliers: {leadership: 1.0, teamwork: 1.0, communication: 1.0, analytical: 1.0, initiative: 1.0}
+    senior:
+      category_multipliers: {impact: 1.1, brevity_style: 0.9, growth_competency: 1.1, ats_hygiene: 1.0}
+      competency_multipliers: {leadership: 1.3, teamwork: 1.0, communication: 1.1, analytical: 1.0, initiative: 1.1}
+    exec:
+      category_multipliers: {impact: 1.1, brevity_style: 0.9, growth_competency: 1.2, ats_hygiene: 1.0}
+      competency_multipliers: {leadership: 1.5, teamwork: 1.0, communication: 1.2, analytical: 0.9, initiative: 1.2}
+  deterministic_lists:
+    weak_duty_openers:
+      - Responsible for
+      - Assisted
+      - Helped
+      - Worked on
+      - Duties included
+      - Tasked with
+      - In charge of
+      - Participated in
+      - Involved in
+      - Worked with
+    cliches_buzzwords:
+      - results-driven
+      - detail-oriented
+      - team player
+      - go-getter
+      - synergy
+      - rockstar
+      - ninja
+      - dynamic professional
+      - thought leader
+      - outside the box
+      - best-in-class
+    filler_words:
+      - very
+      - really
+      - various
+      - numerous
+      - successfully
+      - effectively
+      - in order to
+      - a variety of
+    personal_pronouns: [I, me, my, we, our]
+    competency_signals:
+      leadership: [led, mentored, coached, supervised, delegated, directed, strategy]
+      teamwork: [collaborated, partnered, coordinated, cross-functional, team]
+      communication: [presented, documented, communicated, briefed, translated, trained]
+      analytical: [analyzed, evaluated, investigated, measured, modeled, validated]
+      initiative: [initiated, proposed, launched, automated, pioneered, created]
+  thresholds:
+    bullets_per_role_min: 4
+    bullets_per_role_max: 6
+    max_verb_repeats: 2
+    max_prose_lines: 3
+    word_targets:
+      one_page: [350, 550]
+      two_page: [700, 950]
+
+layer_b:
+  # Only active, applicable categories participate; normalize their weights.
+  # With no usable JD information return an insufficient-information state.
+  presets:
+    fitpress_default:
+      skills: 70
+      requirement_coverage: 10
+      experience_years: 8
+      ats_readability: 7
+      non_skill_keywords: 2
+      job_title: 2
+      education: 1
+    balanced_semantic:
+      skills: 35
+      requirement_coverage: 30
+      experience_years: 12
+      ats_readability: 8
+      non_skill_keywords: 5
+      job_title: 6
+      education: 4
+  guardrails:
+    missing_required_tech_skills_cap: 79
+    missing_required_tech_skills_trigger: 2  # Trigger when missing count >= 2.
+    score_divergence_threshold: 30
+  # Normalize alias keys with NFKC + whitespace collapse + casefold.
+  # Aliases identify terms; they never establish candidate proficiency/evidence.
+  skill_aliases:
+    js: JavaScript
+    javascript: JavaScript
+    ts: TypeScript
+    typescript: TypeScript
+    k8s: Kubernetes
+    kubernetes: Kubernetes
+    py: Python
+    python: Python
+    postgres: PostgreSQL
+    postgresql: PostgreSQL
+    aws: Amazon Web Services
+    amazon web services: Amazon Web Services
+    gcp: Google Cloud Platform
+    google cloud platform: Google Cloud Platform
+    sklearn: scikit-learn
+    scikit learn: scikit-learn
+    scikit-learn: scikit-learn
+    tf: TensorFlow
+    tensorflow: TensorFlow
+    ml: Machine Learning
+    machine learning: Machine Learning
+    ai: Artificial Intelligence
+    artificial intelligence: Artificial Intelligence
+    nlp: Natural Language Processing
+    natural language processing: Natural Language Processing
+    reactjs: React
+    react.js: React
+    react: React
+    nodejs: Node.js
+    node.js: Node.js
+    node: Node.js
+    csharp: C#
+    c#: C#
+    cpp: C++
+    c++: C++
+    dotnet: .NET
+    .net: .NET
+
+layer_c:
+  # Decimal MB (1 MB = 1,000,000 bytes), not MiB; exactly the limit is allowed.
+  max_file_size_mb: 2.5
+  # Geometric PDF bands are heuristics, not semantic header/footer knowledge.
+  header_footer_region_pt: 36
+  column_min_gutter_pt: 24
+  column_min_parallel_rows: 3
+  standard_section_headings:
+    Summary: [Summary, Professional Summary, Profile, Professional Profile, Objective]
+    Work Experience: [Work Experience, Experience, Professional Experience, Employment, Employment History]
+    Education: [Education, Academic Background, Academic Qualifications]
+    Skills: [Skills, Technical Skills, Core Skills, Technical Expertise, Core Competencies]
+    Certifications: [Certifications, Certificates, Licenses, Licenses and Certifications]
+    Projects: [Projects, Selected Projects, Technical Projects, Research Projects]
+  # Explicit creative names are always review candidates; unknown short styled
+  # headings are candidates only after the introductory contact/name block.
+  nonstandard_heading_examples: [My Journey, Toolbox, My Story, Career Story, Superpowers, What I Bring]
+  # Single-quoted YAML preserves regex backslashes. Overlapping matches are
+  # resolved longest-first so 'Jan 2024' does not also count as year_only.
+  accepted_date_formats:
+    month_year: '\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(?:19|20)\d{2}\b'
+    numeric_month_year: '\b(?:0?[1-9]|1[0-2])/(?:19|20)\d{2}\b'
+    iso_year_month: '\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])\b'
+    year_only: '\b(?:19|20)\d{2}\b'
