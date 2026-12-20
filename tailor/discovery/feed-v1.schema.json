@@ -1,0 +1,587 @@
+{
+  "$defs": {
+    "Listing": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "company": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Company"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "locations": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Locations",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "work_model": {
+          "enum": [
+            "remote",
+            "hybrid",
+            "onsite",
+            "unknown"
+          ],
+          "title": "Work Model",
+          "type": "string"
+        },
+        "categories": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Categories",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "career_level": {
+          "enum": [
+            "internship",
+            "new_grad",
+            "entry",
+            "mid",
+            "senior",
+            "exec",
+            "unknown"
+          ],
+          "title": "Career Level",
+          "type": "string"
+        },
+        "posting_url": {
+          "format": "uri",
+          "minLength": 9,
+          "pattern": "^https://",
+          "title": "Posting Url",
+          "type": "string"
+        },
+        "source_ids": {
+          "items": {
+            "pattern": "^github-repo:[0-9]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Source Ids",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "source_urls": {
+          "items": {
+            "format": "uri",
+            "minLength": 9,
+            "pattern": "^https://",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Source Urls",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "source_posted_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Posted Date"
+        },
+        "source_posted_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Posted Raw"
+        },
+        "source_posted_precision": {
+          "enum": [
+            "day",
+            "unknown"
+          ],
+          "title": "Source Posted Precision",
+          "type": "string"
+        },
+        "source_posted_year_inferred": {
+          "title": "Source Posted Year Inferred",
+          "type": "boolean"
+        },
+        "first_seen_at": {
+          "format": "date-time",
+          "title": "First Seen At",
+          "type": "string"
+        },
+        "last_seen_at": {
+          "format": "date-time",
+          "title": "Last Seen At",
+          "type": "string"
+        },
+        "listed_in_source": {
+          "title": "Listed In Source",
+          "type": "boolean"
+        },
+        "sponsorship": {
+          "$ref": "#/$defs/Sponsorship"
+        }
+      },
+      "required": [
+        "id",
+        "company",
+        "title",
+        "locations",
+        "work_model",
+        "categories",
+        "career_level",
+        "posting_url",
+        "source_ids",
+        "source_urls",
+        "source_posted_date",
+        "source_posted_raw",
+        "source_posted_precision",
+        "source_posted_year_inferred",
+        "first_seen_at",
+        "last_seen_at",
+        "listed_in_source",
+        "sponsorship"
+      ],
+      "title": "Listing",
+      "type": "object"
+    },
+    "Manifest": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "snapshot_id": {
+          "minLength": 1,
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "listing_count": {
+          "minimum": 0,
+          "title": "Listing Count",
+          "type": "integer"
+        },
+        "sources": {
+          "$ref": "#/$defs/SourcesAsset"
+        },
+        "recent": {
+          "$ref": "#/$defs/RecentAsset"
+        },
+        "shards": {
+          "items": {
+            "$ref": "#/$defs/ShardAsset"
+          },
+          "title": "Shards",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "snapshot_id",
+        "generated_at",
+        "listing_count",
+        "sources",
+        "recent",
+        "shards"
+      ],
+      "title": "Manifest",
+      "type": "object"
+    },
+    "Recent": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "snapshot_id": {
+          "minLength": 1,
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "window_start": {
+          "format": "date-time",
+          "title": "Window Start",
+          "type": "string"
+        },
+        "listing_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Listing Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema_version",
+        "snapshot_id",
+        "generated_at",
+        "window_start",
+        "listing_ids"
+      ],
+      "title": "Recent",
+      "type": "object"
+    },
+    "RecentAsset": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "const": "v1-recent.json",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "bytes": {
+          "minimum": 1,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "count": {
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "bytes",
+        "count"
+      ],
+      "title": "RecentAsset",
+      "type": "object"
+    },
+    "Shard": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "listings": {
+          "items": {
+            "$ref": "#/$defs/Listing"
+          },
+          "maxItems": 1000,
+          "title": "Listings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "listings"
+      ],
+      "title": "Shard",
+      "type": "object"
+    },
+    "ShardAsset": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^v1-jobs-[a-z0-9-]+-[0-9a-f]{64}\\.json$",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "bytes": {
+          "minimum": 1,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "count": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "bytes",
+        "count"
+      ],
+      "title": "ShardAsset",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^github-repo:[0-9]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "repository": {
+          "pattern": "^jobright-ai/[^/]+$",
+          "title": "Repository",
+          "type": "string"
+        },
+        "url": {
+          "format": "uri",
+          "minLength": 9,
+          "pattern": "^https://",
+          "title": "Url",
+          "type": "string"
+        },
+        "classification": {
+          "enum": [
+            "job_feed",
+            "directory",
+            "unrelated",
+            "unsupported"
+          ],
+          "title": "Classification",
+          "type": "string"
+        },
+        "health": {
+          "enum": [
+            "healthy",
+            "stale",
+            "error",
+            "unknown"
+          ],
+          "title": "Health",
+          "type": "string"
+        },
+        "last_checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Checked At"
+        },
+        "last_updated_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Updated At"
+        },
+        "listing_count": {
+          "minimum": 0,
+          "title": "Listing Count",
+          "type": "integer"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error"
+        }
+      },
+      "required": [
+        "id",
+        "repository",
+        "url",
+        "classification",
+        "health",
+        "last_checked_at",
+        "last_updated_at",
+        "listing_count",
+        "error"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "Sources": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "snapshot_id": {
+          "minLength": 1,
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/Source"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "snapshot_id",
+        "generated_at",
+        "sources"
+      ],
+      "title": "Sources",
+      "type": "object"
+    },
+    "SourcesAsset": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "const": "v1-sources.json",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "bytes": {
+          "minimum": 1,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "count": {
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "bytes",
+        "count"
+      ],
+      "title": "SourcesAsset",
+      "type": "object"
+    },
+    "Sponsorship": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "explicit",
+            "historical",
+            "not_offered",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "evidence_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Evidence Text"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "format": "uri",
+              "minLength": 9,
+              "pattern": "^https://",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Url"
+        }
+      },
+      "required": [
+        "status",
+        "evidence_text",
+        "source_url"
+      ],
+      "title": "Sponsorship",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:customize-resume:feed:v1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Manifest"
+    },
+    {
+      "$ref": "#/$defs/Sources"
+    },
+    {
+      "$ref": "#/$defs/Listing"
+    },
+    {
+      "$ref": "#/$defs/Shard"
+    },
+    {
+      "$ref": "#/$defs/Recent"
+    }
+  ]
+}

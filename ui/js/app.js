@@ -9,10 +9,13 @@ import * as history from "./screens/history.js";
 import * as skills from "./screens/skills.js";
 import * as jobs from "./screens/jobs.js";
 
+import * as discovery from "./screens/discovery.js";
+
 const view = document.getElementById("view");
 export const state = { status: null };
 
 const routes = [
+  [/^#\/discover$/, () => discovery.render(view), "discover"],
   [/^#\/master$/, () => master.render(view), "master"],
   [/^#\/new(?:\?(.*))?$/, m => newApp.render(view, m[1] || ""), "new"],
   [/^#\/jobs$/, () => jobs.render(view), "jobs"],

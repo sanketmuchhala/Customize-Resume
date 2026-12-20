@@ -154,6 +154,10 @@ def create_app(settings: Settings | None = None,
     jobs = JobsDB(skills_db)
     app.state.jobs = jobs
 
+    from tailor.discovery.routes import register as register_discovery
+
+    register_discovery(app, skills_db, store)
+
     def sync_skills():
         """Bring master skills into the database (adds new ones; never overwrites your edits)."""
         if store.has_master():
